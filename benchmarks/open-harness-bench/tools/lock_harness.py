@@ -5,29 +5,29 @@ import json
 from pathlib import Path
 import sys
 
-import yaml
-
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-from orbench.harness_layers import LayerError, resolve_layers
+from orbench.harness_layers import LayerError, load_layer_manifest, resolve_layers
 
 
 def load_lock(path):
     source = path.read_bytes()
-    manifest = yaml.safe_load(source)
+    manifest = load_layer_manifest(source)
     if not isinstance(manifest, dict) or type(manifest.get("version")) is not int or manifest["version"] != 1:
         raise LayerError("harness manifest must declare version 1")
-    artifacts, bindings = resolve_layers(path.parent, manifest.get("layers"), manifest.get("bindings"))
-    layers = {name: {key: layer[key] for key in ("kind", "digest", "size")}
+    actors = manifest.get("actor_models", {})
+    artifacts, bindings = resolve_layers(path.parent, manifest.get("layers"), manifest.get("bindings"),
+                                         actor_models=actors)
+    models = {actor: {"id": value["id"].strip(), "revision": value["revision"].strip().lower()}
+              for actor, value in actors.items()}
+    layers = {name: {key: layer[key] for key in ("kind", "digest", "size", "base_model") if key in layer}
               for name, layer in artifacts.items()}
-    slots = {
-        target: [{"kind": layers[name]["kind"], "digest": layers[name]["digest"]} for name in names]
-        for target, names in manifest["bindings"].items()
-    }
+    slots = {target: [layers[name] for name in names] for target, names in manifest["bindings"].items()}
     return {
         "version": 1,
         "manifest_digest": f"sha256:{sha256(source).hexdigest()}",
         "layers": layers,
         "bindings": bindings,
+        **({"actor_models": models} if models else {}),
     }, slots
 
 
@@ -46,7 +46,13 @@ def main():
                 before, after = old_slots.get(target, []), slots.get(target, [])
                 if before != after:
                     lock["changed_bindings"][target] = {"before": before, "after": after}
-    except (LayerError, OSError, yaml.YAMLError) as error:
+            old_models, models = baseline.get("actor_models", {}), lock.get("actor_models", {})
+            lock["changed_models"] = {
+                actor: {"before": old_models.get(actor), "after": models.get(actor)}
+                for actor in sorted(old_models.keys() | models.keys())
+                if old_models.get(actor) != models.get(actor)
+            }
+    except (LayerError, OSError) as error:
         parser.exit(2, f"{error}\n")
     print(json.dumps(lock, indent=2))
 

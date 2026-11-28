@@ -1,6 +1,7 @@
 """Resolve manifest layers into verified, in-memory artifacts.
 
-Pure resolution only: no writes, no runtime, no registry, no third-party deps.
+Pure resolution only: no writes, no runtime, no registry. ``load_layer_manifest``
+needs PyYAML; ``resolve_layers`` does not.
 
 Inputs mirror the manifest maps, for example in
 experiments/exchange_rl/model_skill_ablation.yaml:
@@ -9,6 +10,14 @@ experiments/exchange_rl/model_skill_ablation.yaml:
     bindings: {agent.instructions: [receipt-recovery]}
 
 Optional per-layer ``digest`` may be ``"<hex>"`` or ``"sha256:<hex>"``.
+
+A ``kind: lora`` layer must name its base model, pinned immutably:
+
+    base_model: {id: org/base, revision: <40 hex commit | sha256:<64 hex>>}
+
+Each slot that binds a LoRA is ``<actor>.<slot>``. The caller passes
+``actor_models`` mapping each actor to the ``{id, revision}`` it runs on, and
+that must equal the LoRA's base model.
 
 Any problem raises ``LayerError``; no partial result is returned.
 """
@@ -19,10 +28,12 @@ import hashlib
 import re
 from pathlib import Path
 
-__all__ = ["LayerError", "resolve_layers"]
+__all__ = ["LayerError", "load_layer_manifest", "resolve_layers"]
 
-_LAYER_KEYS = {"kind", "artifact", "digest"}
+_LAYER_KEYS = {"kind", "artifact", "digest", "base_model"}
+_BASE_MODEL_KEYS = {"id", "revision"}
 _HEX64 = re.compile(r"^[0-9a-f]{64}$")
+_HEX40 = re.compile(r"^[0-9a-f]{40}$")
 
 
 class LayerError(ValueError):
@@ -38,6 +49,35 @@ def _normalize_digest(value, where: str) -> str:
     if not _HEX64.match(text):
         raise LayerError(f"{where}: digest must be 64 hex digits")
     return text
+
+
+def _normalize_revision(value, where: str) -> str:
+    """Accept only immutable revisions: a full commit or a sha256 digest."""
+    if not isinstance(value, str):
+        raise LayerError(f"{where}: revision must be a string")
+    text = value.strip().lower()
+    if _HEX40.match(text):
+        return text
+    if text.startswith("sha256:") and _HEX64.match(text[len("sha256:"):]):
+        return text
+    raise LayerError(
+        f"{where}: revision must be a full 40 hex commit or sha256:<64 hex>, got {value!r}"
+    )
+
+
+def _normalize_base_model(value, where: str) -> dict:
+    if not isinstance(value, dict):
+        raise LayerError(f"{where}: base_model must be a mapping with id and revision")
+    unknown = set(value) - _BASE_MODEL_KEYS
+    if unknown or set(value) != _BASE_MODEL_KEYS:
+        raise LayerError(f"{where}: base_model needs exactly id and revision")
+    model_id = value["id"]
+    if not isinstance(model_id, str) or not model_id.strip():
+        raise LayerError(f"{where}: base_model id must be a non-empty string")
+    return {
+        "id": model_id.strip(),
+        "revision": _normalize_revision(value["revision"], f"{where} base_model"),
+    }
 
 
 def _read_artifact(manifest_dir: Path, name: str, rel: str) -> bytes:
@@ -56,7 +96,7 @@ def _read_artifact(manifest_dir: Path, name: str, rel: str) -> bytes:
         return handle.read()
 
 
-def _check_layer(name, definition) -> tuple[str, str, str | None]:
+def _check_layer(name, definition):
     where = f"layer {name!r}"
     if not isinstance(name, str) or not name:
         raise LayerError("layer names must be non-empty strings")
@@ -74,28 +114,100 @@ def _check_layer(name, definition) -> tuple[str, str, str | None]:
     digest = definition.get("digest")
     if digest is not None:
         digest = _normalize_digest(digest, where)
-    return kind, artifact, digest
+    base_model = None
+    if kind == "lora":
+        if "base_model" not in definition:
+            raise LayerError(f"{where}: kind lora requires base_model")
+        base_model = _normalize_base_model(definition["base_model"], where)
+    elif "base_model" in definition:
+        raise LayerError(f"{where}: base_model is only allowed for kind lora")
+    return kind, artifact, digest, base_model
 
 
-def resolve_layers(manifest_dir, layers, bindings):
+def _check_actor_models(actor_models) -> dict:
+    """Validate the root-level ``actor_models`` map when it is supplied."""
+    if not isinstance(actor_models, dict):
+        raise LayerError("actor_models must be a mapping")
+    checked = {}
+    for actor, model in actor_models.items():
+        where = f"actor_models {actor!r}"
+        if not isinstance(actor, str) or not actor:
+            raise LayerError("actor_models keys must be non-empty strings")
+        checked[actor] = _normalize_base_model(model, where)
+    return checked
+
+
+def _actor_of(slot: str) -> str:
+    actor, dot, _ = slot.rpartition(".")
+    if not dot or not actor:
+        raise LayerError(f"slot {slot!r}: a LoRA slot must be <actor>.<slot>")
+    return actor
+
+
+def load_layer_manifest(source):
+    """Parse manifest YAML from ``bytes`` or ``str`` with duplicate keys rejected.
+
+    PyYAML's SafeLoader silently keeps the last of two equal keys, which can
+    override a binding without notice. This loader raises ``LayerError``
+    instead. The root must be a mapping.
+    """
+    import yaml  # lazy: only manifest loading needs PyYAML
+
+    class _StrictLoader(yaml.SafeLoader):
+        pass
+
+    def _construct_mapping(loader, node, deep=False):
+        seen = set()
+        for key_node, _ in node.value:
+            key = loader.construct_object(key_node, deep=True)
+            try:
+                duplicate = key in seen
+            except TypeError as exc:  # unhashable key, such as a list
+                raise LayerError(f"unhashable YAML mapping key: {exc}") from exc
+            if duplicate:
+                raise LayerError(f"duplicate YAML mapping key {key!r}")
+            seen.add(key)
+        return yaml.SafeLoader.construct_mapping(loader, node, deep=True)
+
+    _StrictLoader.add_constructor(
+        yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping
+    )
+    try:
+        data = yaml.load(source, Loader=_StrictLoader)
+    except LayerError:
+        raise
+    except yaml.YAMLError as exc:
+        raise LayerError(f"manifest is not valid YAML: {exc}") from exc
+    if not isinstance(data, dict):
+        raise LayerError("manifest root must be a mapping")
+    return data
+
+
+def resolve_layers(manifest_dir, layers, bindings, *, actor_models=None):
     """Return ``(artifacts, locked_bindings)``.
 
     ``artifacts`` maps layer name -> ``{"kind", "digest", "size", "bytes"}``
-    where ``digest`` is ``"sha256:<hex>"``.
+    where ``digest`` is ``"sha256:<hex>"``. A ``kind: lora`` entry also has a
+    ``base_model`` of ``{"id", "revision"}``.
 
     ``locked_bindings`` maps each target slot -> list of digests, in the order
     the layer names appear in the binding. A layer bound to several slots
     yields the same artifact entry in each.
+
+    ``actor_models`` maps actor name -> ``{"id", "revision"}``. It is optional
+    for skills and other ordinary layers. Each bound LoRA needs the actor
+    prefix of its slot present here, with a matching base model.
     """
     if not isinstance(layers, dict):
         raise LayerError("layers must be a mapping")
     if not isinstance(bindings, dict):
         raise LayerError("bindings must be a mapping")
+    checked_actors = None if actor_models is None else _check_actor_models(actor_models)
     base = Path(manifest_dir)
 
     artifacts: dict[str, dict] = {}
     for name, definition in layers.items():
-        kind, rel, expected = _check_layer(name, definition)
+        kind, rel, expected, base_model = _check_layer(name, definition)
         data = _read_artifact(base, name, rel)
         actual = hashlib.sha256(data).hexdigest()
         if expected is not None and actual != expected:
@@ -103,12 +215,15 @@ def resolve_layers(manifest_dir, layers, bindings):
                 f"layer {name!r}: digest mismatch (expected sha256:{expected}, "
                 f"got sha256:{actual})"
             )
-        artifacts[name] = {
+        entry = {
             "kind": kind,
             "digest": f"sha256:{actual}",
             "size": len(data),
             "bytes": data,
         }
+        if base_model is not None:
+            entry["base_model"] = base_model
+        artifacts[name] = entry
 
     locked: dict[str, list[str]] = {}
     for slot, names in bindings.items():
@@ -126,6 +241,23 @@ def resolve_layers(manifest_dir, layers, bindings):
             seen.add(layer_name)
             if layer_name not in artifacts:
                 raise LayerError(f"slot {slot!r}: unknown layer {layer_name!r}")
-            digests.append(artifacts[layer_name]["digest"])
+            entry = artifacts[layer_name]
+            if entry["kind"] == "lora":
+                _check_lora_binding(slot, layer_name, entry["base_model"], checked_actors)
+            digests.append(entry["digest"])
         locked[slot] = digests
     return artifacts, locked
+
+
+def _check_lora_binding(slot, layer_name, base_model, checked_actors):
+    actor = _actor_of(slot)
+    where = f"slot {slot!r}: lora {layer_name!r}"
+    if checked_actors is None or actor not in checked_actors:
+        raise LayerError(f"{where}: actor_models has no entry for actor {actor!r}")
+    actor_model = checked_actors[actor]
+    if actor_model["id"] != base_model["id"] or actor_model["revision"] != base_model["revision"]:
+        raise LayerError(
+            f"{where}: base model mismatch for actor {actor!r} "
+            f"(LoRA {base_model['id']}@{base_model['revision']}, "
+            f"actor {actor_model['id']}@{actor_model['revision']})"
+        )

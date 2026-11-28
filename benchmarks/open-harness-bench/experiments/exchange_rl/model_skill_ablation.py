@@ -21,13 +21,11 @@ import sys
 import threading
 from pathlib import Path
 
-import yaml
-
 from environment import ACTIONS, score
 from exchange_fixture import start_episode
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from orbench.harness_layers import resolve_layers
+from orbench.harness_layers import load_layer_manifest, resolve_layers
 
 HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "model_skill_ablation.yaml"
@@ -108,13 +106,14 @@ class ModelWorker:
 def load_config(path=CONFIG):
     path = Path(path).resolve()
     manifest = path.read_bytes()
-    config = yaml.safe_load(manifest)
+    config = load_layer_manifest(manifest)
     if config["version"] != 1 or set(config["bindings"]) != {"agent.instructions"}:
         raise ValueError("Only v1 instruction bindings are supported by this pilot")
     if set(config["prompts"]["tools"]) != set(ACTIONS):
         raise ValueError("prompts.tools must describe exactly the environment ACTIONS")
     bindings = config["bindings"]["agent.instructions"]
-    artifacts, locked_bindings = resolve_layers(path.parent, config["layers"], config["bindings"])
+    artifacts, locked_bindings = resolve_layers(path.parent, config["layers"], config["bindings"],
+                                                actor_models=config.get("actor_models"))
     if config["ablate"] not in bindings:
         raise ValueError("The ablated layer must be bound exactly once")
     config["manifest_sha256"] = sha256(manifest).hexdigest()
