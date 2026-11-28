@@ -37,6 +37,23 @@ class Comparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "epochs"):
             compare(left, right)
 
+    def test_rejects_fixture_change_across_epochs_even_when_arms_match(self):
+        def sample(task, epoch, fixture):
+            metadata = dict(arm("solo", "fail").samples[0].metadata, fixture_sha256=fixture)
+            return Row(id=task, epoch=epoch, error=None, metadata=metadata,
+                       scores={"checks": Row(metadata={"verdict": "fail"})})
+
+        def log(*samples):
+            return Row(status="success", samples=list(samples))
+
+        changed = log(sample("example", 1, "v1"), sample("example", 2, "v2"))
+        with self.assertRaisesRegex(ValueError, "changed across epochs for example"):
+            compare(changed, copy.deepcopy(changed))
+
+        # Different tasks may carry different fixture digests.
+        distinct = log(sample("alpha", 1, "a1"), sample("beta", 1, "b1"))
+        self.assertEqual(compare(distinct, copy.deepcopy(distinct))["paired_attempts"], 2)
+
     def test_incomplete_run_is_not_a_failed_attempt(self):
         right = arm("pair", "fail")
         right.status = "error"

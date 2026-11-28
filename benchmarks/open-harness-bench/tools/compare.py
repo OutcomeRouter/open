@@ -45,6 +45,12 @@ def compare(left_log, right_log):
             changes.append({"task": key[0], "epoch": key[1], "left": before, "right": after})
     if any(len(values) != 1 for values in arms):
         raise ValueError("Worker configuration changed within an arm.")
+    fixtures = {}
+    for (task, _), (_, meta) in [*left.items(), *right.items()]:
+        fixtures.setdefault(task, set()).add(meta["fixture_sha256"])
+    for task, digests in fixtures.items():
+        if len(digests) != 1:
+            raise ValueError(f"Fixture changed across epochs for {task}")
     return {
         "arms": [json.loads(next(iter(values))) for values in arms],
         "paired_attempts": len(left),
