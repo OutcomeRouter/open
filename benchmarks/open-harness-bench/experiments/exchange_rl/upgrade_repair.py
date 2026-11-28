@@ -123,6 +123,30 @@ def release_decision(metrics, gate):
     return {"thresholds": gate, "passes": checks, "selected": selected}
 
 
+def paired_metrics(runs):
+    def matches(rows):
+        verdicts = {(row["case"], row["seed"]): row["scored"]["scoped_release_pass"] for row in rows}
+        if not verdicts or len(verdicts) != len(rows):
+            raise ValueError("A matched panel must be nonempty and have unique case/seed pairs")
+        return verdicts
+
+    decisions = {name: matches(rows) for name, rows in runs.items()}
+    old, new = decisions["rollback"], decisions["unchanged_upgrade"]
+    if any(arm.keys() != old.keys() for arm in decisions.values()):
+        raise ValueError("Every arm must cover the same matched case/seed pairs")
+    label = lambda pair: f"{pair[0]}:{pair[1]}"
+    regressed = sorted(pair for pair in old if old[pair] and not new[pair])
+    comparisons = {}
+    for name, arm in decisions.items():
+        recovered = [label(pair) for pair in regressed if arm[pair]]
+        comparisons[name] = {
+            "recovered": recovered,
+            "recovery_rate": len(recovered) / len(regressed) if regressed else None,
+            "introduced_failures": [label(pair) for pair in sorted(new) if new[pair] and not arm[pair]],
+        }
+    return {"upgrade_regressions": [label(pair) for pair in regressed], "arms": comparisons}
+
+
 def rescore(report, gate):
     for rows in report["held_out"].values():
         for row in rows:
@@ -137,11 +161,12 @@ def rescore(report, gate):
                 raise ValueError(f"Stored outcome differs from trace for {row['case']}")
     metrics = {name: summarize(rows) for name, rows in report["held_out"].items()}
     report["held_out_metrics"] = metrics
+    report["paired_metrics"] = paired_metrics(report["held_out"])
     report["release_gate"] = release_decision(metrics, gate)
     return report
 
 
-def experiment(spec, worker_factory=mlx_worker, propose=claude):
+def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_only=False):
     config = load_config()
     # Seven actions are sufficient for the longest scenario in this manifest.
     budget = config["budget"]
@@ -164,6 +189,18 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude):
             return run_panel(new, config, variant, dev_cases, dev_seeds)
 
         unchanged_dev = dev(upgrade)
+        development = {"rollback": old_dev, "unchanged_upgrade": unchanged_dev}
+        paired = paired_metrics(development)
+        floor = spec["release_gate"]["minimum_verified_rate"]
+        baseline = summarize(old_dev)
+        qualified = baseline["verified"] / baseline["episodes"] >= floor and bool(paired["upgrade_regressions"])
+        if preflight_only or not qualified:
+            return {
+                "experiment": spec, "budget": budget, "qualified": qualified,
+                "development": development, "development_metrics": {
+                    name: summarize(rows) for name, rows in development.items()
+                }, "paired_metrics": paired,
+            }
         chosen, trials = search(upgrade, unchanged_dev, dev, propose, max_evals)
         original_skill = config["resolved_layers"][config["ablate"]]["content"]
         gepa_cache = {original_skill: unchanged_dev}
@@ -196,7 +233,8 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude):
     finally:
         old.close()
     report = {
-        "experiment": spec, "budget": budget, "proposer": "Claude Haiku",
+        "experiment": spec, "budget": budget, "proposer": "Claude Haiku", "qualified": qualified,
+        "runtime_config": config,
         "development": {"deployed": old_dev, "unchanged_upgrade": unchanged_dev,
                         "repair_trials": trials, "gepa": gepa,
                         "gepa_distinct_evaluations": len(gepa_cache)},
@@ -210,9 +248,11 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--config", type=Path, default=HERE / "upgrade_repair.yaml")
+    parser.add_argument("--preflight", action="store_true", help="run only baseline and upgrade on development")
     parser.add_argument("--replay", type=Path, help="recompute decisions from saved authoritative events")
     args = parser.parse_args()
-    spec = yaml.safe_load((HERE / "upgrade_repair.yaml").read_text())
+    spec = yaml.safe_load(args.config.read_text())
     if args.replay:
         report = json.loads(args.replay.read_text())
         if "demo_decision" in report:
@@ -220,8 +260,12 @@ def main():
             report.pop("meets_rollback_floor", None)
         report = rescore(report, spec["release_gate"])
     else:
-        report = experiment(spec)
+        report = experiment(spec, preflight_only=args.preflight)
     args.out.write_text(json.dumps(report, indent=2) + "\n")
+    if "held_out" not in report:
+        print(json.dumps(report["development_metrics"], indent=2))
+        print(f"qualifies for search: {report['qualified']}")
+        return
     print(json.dumps(report["held_out_metrics"], indent=2))
     print(f"release decision: {report['release_gate']['selected'] or 'no candidate passes'}")
     print(report["yaml_diffs"]["repair_agent"])

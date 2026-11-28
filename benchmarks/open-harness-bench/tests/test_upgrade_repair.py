@@ -31,3 +31,22 @@ class UpgradeRepairTests(unittest.TestCase):
         decision = release_decision(metrics, {"minimum_verified_rate": .75, "max_blocked": 0})
         self.assertEqual(decision["selected"], "gepa")
         self.assertFalse(decision["passes"]["repair_agent"]["blocked_budget"])
+
+    def test_metrics_distinguish_recovery_from_new_failure(self):
+        from upgrade_repair import paired_metrics
+
+        def row(case, passed):
+            return {"case": case, "seed": 11, "scored": {"scoped_release_pass": passed}}
+
+        runs = {
+            "rollback": [row("lost", True), row("regressed", True), row("both", True)],
+            "unchanged_upgrade": [row("lost", False), row("regressed", False), row("both", True)],
+            "repair_agent": [row("lost", True), row("regressed", False), row("both", False)],
+        }
+        report = paired_metrics(runs)
+        self.assertEqual(report["upgrade_regressions"], ["lost:11", "regressed:11"])
+        self.assertEqual(report["arms"]["repair_agent"]["recovery_rate"], 0.5)
+        self.assertEqual(report["arms"]["repair_agent"]["introduced_failures"], ["both:11"])
+        runs["repair_agent"].pop()
+        with self.assertRaisesRegex(ValueError, "matched"):
+            paired_metrics(runs)

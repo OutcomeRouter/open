@@ -71,9 +71,11 @@ class ModelWorker:
             self.close()
             raise BackendError(f"bad {phase} line: {line!r}") from error
 
-    def generate(self, messages, seed, input_limit, output_limit):
+    def generate(self, messages, seed, input_limit, output_limit, allowed_actions=None):
         request = {"messages": messages, "seed": seed,
                    "input_limit": input_limit, "output_limit": output_limit}
+        if allowed_actions is not None:
+            request["allowed_actions"] = allowed_actions
         try:
             self.proc.stdin.write(json.dumps(request) + "\n")
             self.proc.stdin.flush()
@@ -180,11 +182,13 @@ def run_episode(worker, config, arm, case, seed):
     env = Environment(build_scenario(case), max_steps=budget["max_calls"])
     observation, _ = env.reset(seed=seed)
     history, steps, terminal = [], [], None
+    decoder = config.get("action_decoder", "bare")
+    generation_options = {"allowed_actions": ACTIONS} if decoder == "constrained" else {}
     while terminal is None:
         messages = build_messages(config, arm, history, observation)
         record = {"step": len(steps) + 1, "actor": "model", "observation_before": list(observation)}
         reply = worker.generate(messages, seed + len(steps) * 1000003,
-                                budget["input_tokens"], budget["output_tokens"])
+                                budget["input_tokens"], budget["output_tokens"], **generation_options)
         record.update(status=reply["status"], input_tokens=reply.get("input_tokens"),
                       output_tokens=reply.get("output_tokens"), output=reply.get("text"))
         if reply["status"] != "completed":
@@ -192,7 +196,7 @@ def run_episode(worker, config, arm, case, seed):
             steps.append(record)
             terminal = f"model_{reply['status']}"
             break
-        action = decode_action(str(reply.get("text", "")), config.get("action_decoder", "bare"))
+        action = decode_action(str(reply.get("text", "")), decoder)
         if action is None:
             record["action"] = None
             steps.append(record)
@@ -291,8 +295,8 @@ def main(argv=None):
     parser.add_argument("--out", required=True, help="path for the result JSON")
     parser.add_argument("--case", help="run only this case name (smoke test)")
     parser.add_argument("--config", default=str(CONFIG))
-    parser.add_argument("--action-decoder", choices=("bare", "label"), default="bare",
-                        help="label is an exploratory single-line action: description decoder")
+    parser.add_argument("--action-decoder", choices=("bare", "label", "constrained"), default="bare",
+                        help="label accepts text after an action; constrained masks invalid action tokens")
     args = parser.parse_args(argv)
     try:
         config = load_config(args.config)

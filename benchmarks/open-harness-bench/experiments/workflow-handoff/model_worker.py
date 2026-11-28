@@ -20,6 +20,27 @@ def emit(value):
     print(json.dumps(value), flush=True)
 
 
+def constrain_actions(tokenizer, prompt_length, actions):
+    choices = [tuple(tokenizer.encode(action, add_special_tokens=False)) for action in actions]
+    eos = tuple(tokenizer.eos_token_ids)
+    if not choices or not eos or any(not choice for choice in choices):
+        raise ValueError("Constrained decoding requires nonempty actions and an end token")
+
+    def mask(tokens, logits):
+        prefix = tuple(tokens.tolist()[prompt_length:])
+        next_tokens = set()
+        for choice in choices:
+            if choice[:len(prefix)] == prefix:
+                next_tokens.update(eos if len(choice) == len(prefix) else (choice[len(prefix)],))
+        if not next_tokens:
+            return logits  # MLX can precompute the next step after the stop token.
+        indices = mx.arange(logits.shape[-1])
+        allowed = (indices[:, None] == mx.array(sorted(next_tokens))[None, :]).any(axis=-1)
+        return mx.where(allowed, logits, -float("inf"))
+
+    return [mask]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--model", default=MODEL)
@@ -38,10 +59,13 @@ def main():
             emit({"status": "input_limit", "input_tokens": len(prompt), "output_tokens": 0})
             continue
         mx.random.seed(request["seed"])
+        options = {}
+        if "allowed_actions" in request:
+            options["logits_processors"] = constrain_actions(tokenizer, len(prompt), request["allowed_actions"])
         output = []
         for chunk in stream_generate(model, tokenizer, prompt=prompt,
                                      sampler=make_sampler(temp=0.2),
-                                     max_tokens=request["output_limit"]):
+                                     max_tokens=request["output_limit"], **options):
             output.append(chunk.text)
         emit({"status": "completed", "text": "".join(output), "input_tokens": len(prompt),
               "output_tokens": chunk.generation_tokens if output else 0})

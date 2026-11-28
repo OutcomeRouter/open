@@ -1,0 +1,32 @@
+# Worker definitions for Open Harness Bench's existing task runner.
+# price_usd is a required configuration estimate. Replace these sample values
+# with your own prices. Tool trace files are retained only in delivered work.
+[[agents]]
+name = "claude-code"
+cmd = '''
+set -o pipefail
+CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --model haiku --verbose --output-format stream-json \
+  --permission-mode acceptEdits --allowedTools Read,Edit,Write,Glob,Grep \
+  --setting-sources project,local --disable-slash-commands \
+  --strict-mcp-config --mcp-config "{mcp_config}" < "{prompt_file}" | tee harness-trace.jsonl
+'''
+price_usd = 1.0
+
+[agents.layers]
+harness = "claude-code"
+model = "haiku"
+trace = "claude-stream-json"
+
+[[agents]]
+name = "codex"
+cmd = '''
+set -o pipefail
+codex exec --json --ephemeral --skip-git-repo-check --sandbox workspace-write - \
+  < "{prompt_file}" | tee harness-trace.jsonl
+'''
+price_usd = 1.0
+
+[agents.layers]
+harness = "codex"
+model = "configured-in-codex"
+trace = "codex-jsonl"
