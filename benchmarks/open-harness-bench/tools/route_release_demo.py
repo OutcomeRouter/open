@@ -52,12 +52,14 @@ sys.path[:0] = [__RESCORE_DIR__, __BENCH_ROOT__]
 from upgrade_repair import rescore
 
 report_bytes = Path(__REPORT__).read_bytes()
-assert hashlib.sha256(report_bytes).hexdigest() == __SHA__, "pinned release-run fixture changed"
+if hashlib.sha256(report_bytes).hexdigest() != __SHA__:
+    raise SystemExit("pinned release-run fixture changed")
 original = json.loads(report_bytes)
 scored = rescore(original, original["experiment"]["release_gate"])
 eligible = [name for name, checks in scored["release_gate"]["passes"].items() if all(checks.values())]
 candidate = json.loads(Path("candidate.json").read_text())
-assert any(candidate == scored["frozen_variants"][name] for name in eligible), "candidate failed held-out gate"
+if not any(candidate == scored["frozen_variants"][name] for name in eligible):
+    raise SystemExit("candidate failed held-out gate")
 """
 
 
