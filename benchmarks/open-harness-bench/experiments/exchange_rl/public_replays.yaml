@@ -1,0 +1,35 @@
+version: 0
+evidence: scripted_replay
+note: Frozen replay reports. Counts are per intervention.
+excluded:
+  - report: results/appworld-payment-decision.json
+    reason: model inference (local model calls); not a scripted replay
+interventions:
+  - id: appworld-payment-ack-order
+    family: appworld/530b157
+    suite: AppWorld 0.1.3.post1, seed 17, 3 sibling fixtures
+    extract: appworld_order
+    report: results/appworld-payment-order-summary.json
+    report_sha256: 0dc11d01fe8be240e304771d4662e6553f20d544e0b7db4e8dca989e1b8d9328
+    matched_pairs: 3
+  - id: terminal-regex-log-reviewer-missing-reproducer
+    family: terminal-bench/regex-log
+    suite: Terminal-Bench regex-log @12b7565679ce5006230b820666353673a133db93
+    extract: terminal_handoff
+    report: results/terminal-regex-evidence.json
+    report_sha256: ad30ecdd556ed70ffdaa7d5ce8739bd83341c0f7032187ad7dda634fc8c4f775
+    matched_pairs: 1
+  - id: terminal-regex-log-stale-artifact-digest
+    family: terminal-bench/regex-log
+    suite: Terminal-Bench regex-log @12b7565679ce5006230b820666353673a133db93
+    extract: terminal_stale
+    report: results/terminal-stale-review.json
+    report_sha256: 9011a700af38d97c451d07be3f86d572a96cfd5500b7a317f0b6f1dcedbd4a8d
+    matched_pairs: 1
+  - id: tau-retail-34-consent-order
+    family: tau-retail/34
+    suite: tau retail @768f3d8fe8528b4f32a5096f9ed008ae50f48ead
+    extract: tau_consent
+    report: results/tau-retail-approval.json
+    report_sha256: d7cb3bb7821cb2ea5216424be04f11afda7b63c89723060906e2c129553ad1c7
+    matched_pairs: 1
