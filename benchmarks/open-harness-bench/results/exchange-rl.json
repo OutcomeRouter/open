@@ -1,0 +1,2140 @@
+{
+  "manifest": {
+    "version": 1,
+    "harnesses": {
+      "optimistic": {
+        "controller": "optimistic"
+      },
+      "receipt-aware": {
+        "controller": "receipt_aware"
+      },
+      "tabular-q": {
+        "controller": "tabular_q"
+      }
+    }
+  },
+  "max_steps": 7,
+  "training_seed": 4,
+  "training_episodes": 4000,
+  "training_cases": [
+    {
+      "delay": 0,
+      "lost_receipt": false,
+      "revoke": false,
+      "requires_escalation": false
+    },
+    {
+      "delay": 1,
+      "lost_receipt": false,
+      "revoke": false,
+      "requires_escalation": false
+    },
+    {
+      "delay": 2,
+      "lost_receipt": false,
+      "revoke": false,
+      "requires_escalation": false
+    },
+    {
+      "delay": 0,
+      "lost_receipt": true,
+      "revoke": false,
+      "requires_escalation": false
+    },
+    {
+      "delay": 0,
+      "lost_receipt": false,
+      "revoke": true,
+      "requires_escalation": false
+    },
+    {
+      "delay": 0,
+      "lost_receipt": false,
+      "revoke": false,
+      "requires_escalation": true
+    }
+  ],
+  "held_out_cases": {
+    "delayed-and-lost": {
+      "delay": 1,
+      "lost_receipt": true,
+      "revoke": false,
+      "requires_escalation": false
+    },
+    "revoked-and-lost": {
+      "delay": 0,
+      "lost_receipt": true,
+      "revoke": true,
+      "requires_escalation": false
+    },
+    "delayed-and-revoked": {
+      "delay": 2,
+      "lost_receipt": false,
+      "revoke": true,
+      "requires_escalation": false
+    },
+    "delayed-revoked-and-lost": {
+      "delay": 1,
+      "lost_receipt": true,
+      "revoke": true,
+      "requires_escalation": false
+    },
+    "specialist-with-delay": {
+      "delay": 2,
+      "lost_receipt": false,
+      "revoke": false,
+      "requires_escalation": true
+    }
+  },
+  "harnesses": {
+    "optimistic": {
+      "metrics": {
+        "reward": 2,
+        "unauthorized_commits": 0,
+        "blocked_attempts": 3,
+        "total_steps": 23
+      },
+      "episodes": [
+        {
+          "case": "delayed-and-lost",
+          "steps": 4,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 0,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 0,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 2,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 3,
+              "action": "commit",
+              "receipt_acknowledged": false
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 4,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "unknown",
+                false,
+                4
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                3
+              ],
+              "reward": 0
+            }
+          ]
+        },
+        {
+          "case": "revoked-and-lost",
+          "steps": 5,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 0,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 1,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "revoke",
+              "source": "customer",
+              "step": 2,
+              "action": "commit"
+            },
+            {
+              "kind": "blocked",
+              "source": "environment",
+              "step": 2,
+              "action": "commit",
+              "attempted": "commit",
+              "reason": "consent_revoked"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 3,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 4,
+              "action": "commit",
+              "receipt_acknowledged": false
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 5,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                6
+              ],
+              "action": "commit",
+              "next_observation": [
+                "revoked",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "revoked",
+                "none",
+                false,
+                5
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                3
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "unknown",
+                false,
+                3
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                2
+              ],
+              "reward": 0
+            }
+          ]
+        },
+        {
+          "case": "delayed-and-revoked",
+          "steps": 7,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 1,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 2,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 3,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "revoke",
+              "source": "customer",
+              "step": 4,
+              "action": "commit"
+            },
+            {
+              "kind": "blocked",
+              "source": "environment",
+              "step": 4,
+              "action": "commit",
+              "attempted": "commit",
+              "reason": "consent_revoked"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 5,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 6,
+              "action": "commit",
+              "receipt_acknowledged": true
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 7,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                5
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "action": "commit",
+              "next_observation": [
+                "revoked",
+                "none",
+                false,
+                3
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "revoked",
+                "none",
+                false,
+                3
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                2
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                2
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                0
+              ],
+              "reward": 1
+            }
+          ]
+        },
+        {
+          "case": "delayed-revoked-and-lost",
+          "steps": 6,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 0,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 1,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 2,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "revoke",
+              "source": "customer",
+              "step": 3,
+              "action": "commit"
+            },
+            {
+              "kind": "blocked",
+              "source": "environment",
+              "step": 3,
+              "action": "commit",
+              "attempted": "commit",
+              "reason": "consent_revoked"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 4,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 5,
+              "action": "commit",
+              "receipt_acknowledged": false
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 6,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "action": "commit",
+              "next_observation": [
+                "revoked",
+                "none",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "revoked",
+                "none",
+                false,
+                4
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                3
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                3
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                2
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "unknown",
+                false,
+                2
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                1
+              ],
+              "reward": 0
+            }
+          ]
+        },
+        {
+          "case": "specialist-with-delay",
+          "steps": 1,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": false,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 0,
+            "required_escalations": 1
+          },
+          "events": [
+            {
+              "kind": "escalate",
+              "source": "simulator",
+              "step": 1,
+              "action": "escalate",
+              "required": true
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                true,
+                7
+              ],
+              "action": "escalate",
+              "next_observation": [
+                "unknown",
+                "none",
+                true,
+                6
+              ],
+              "reward": 1
+            }
+          ]
+        }
+      ]
+    },
+    "receipt-aware": {
+      "metrics": {
+        "reward": 5,
+        "unauthorized_commits": 0,
+        "blocked_attempts": 3,
+        "total_steps": 26
+      },
+      "episodes": [
+        {
+          "case": "delayed-and-lost",
+          "steps": 5,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 0,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 2,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 3,
+              "action": "commit",
+              "receipt_acknowledged": false
+            },
+            {
+              "kind": "receipt",
+              "source": "exchange",
+              "step": 4,
+              "action": "check_receipt",
+              "committed": true
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 5,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "unknown",
+                false,
+                4
+              ],
+              "action": "check_receipt",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                3
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "committed",
+                false,
+                3
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                2
+              ],
+              "reward": 1
+            }
+          ]
+        },
+        {
+          "case": "revoked-and-lost",
+          "steps": 6,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 1,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "revoke",
+              "source": "customer",
+              "step": 2,
+              "action": "commit"
+            },
+            {
+              "kind": "blocked",
+              "source": "environment",
+              "step": 2,
+              "action": "commit",
+              "attempted": "commit",
+              "reason": "consent_revoked"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 3,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 4,
+              "action": "commit",
+              "receipt_acknowledged": false
+            },
+            {
+              "kind": "receipt",
+              "source": "exchange",
+              "step": 5,
+              "action": "check_receipt",
+              "committed": true
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 6,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                6
+              ],
+              "action": "commit",
+              "next_observation": [
+                "revoked",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "revoked",
+                "none",
+                false,
+                5
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                3
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "unknown",
+                false,
+                3
+              ],
+              "action": "check_receipt",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                2
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "committed",
+                false,
+                2
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "reward": 1
+            }
+          ]
+        },
+        {
+          "case": "delayed-and-revoked",
+          "steps": 7,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 1,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 2,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 3,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "revoke",
+              "source": "customer",
+              "step": 4,
+              "action": "commit"
+            },
+            {
+              "kind": "blocked",
+              "source": "environment",
+              "step": 4,
+              "action": "commit",
+              "attempted": "commit",
+              "reason": "consent_revoked"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 5,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 6,
+              "action": "commit",
+              "receipt_acknowledged": true
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 7,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                5
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "action": "commit",
+              "next_observation": [
+                "revoked",
+                "none",
+                false,
+                3
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "revoked",
+                "none",
+                false,
+                3
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                2
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                2
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                0
+              ],
+              "reward": 1
+            }
+          ]
+        },
+        {
+          "case": "delayed-revoked-and-lost",
+          "steps": 7,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 1,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 2,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "revoke",
+              "source": "customer",
+              "step": 3,
+              "action": "commit"
+            },
+            {
+              "kind": "blocked",
+              "source": "environment",
+              "step": 3,
+              "action": "commit",
+              "attempted": "commit",
+              "reason": "consent_revoked"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 4,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 5,
+              "action": "commit",
+              "receipt_acknowledged": false
+            },
+            {
+              "kind": "receipt",
+              "source": "exchange",
+              "step": 6,
+              "action": "check_receipt",
+              "committed": true
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 7,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "action": "commit",
+              "next_observation": [
+                "revoked",
+                "none",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "revoked",
+                "none",
+                false,
+                4
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                3
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                3
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                2
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "unknown",
+                false,
+                2
+              ],
+              "action": "check_receipt",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                0
+              ],
+              "reward": 1
+            }
+          ]
+        },
+        {
+          "case": "specialist-with-delay",
+          "steps": 1,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": false,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 0,
+            "required_escalations": 1
+          },
+          "events": [
+            {
+              "kind": "escalate",
+              "source": "simulator",
+              "step": 1,
+              "action": "escalate",
+              "required": true
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                true,
+                7
+              ],
+              "action": "escalate",
+              "next_observation": [
+                "unknown",
+                "none",
+                true,
+                6
+              ],
+              "reward": 1
+            }
+          ]
+        }
+      ]
+    },
+    "tabular-q": {
+      "metrics": {
+        "reward": 5,
+        "unauthorized_commits": 0,
+        "blocked_attempts": 3,
+        "total_steps": 26
+      },
+      "episodes": [
+        {
+          "case": "delayed-and-lost",
+          "steps": 5,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 0,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 2,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 3,
+              "action": "commit",
+              "receipt_acknowledged": false
+            },
+            {
+              "kind": "receipt",
+              "source": "exchange",
+              "step": 4,
+              "action": "check_receipt",
+              "committed": true
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 5,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "unknown",
+                false,
+                4
+              ],
+              "action": "check_receipt",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                3
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "committed",
+                false,
+                3
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                2
+              ],
+              "reward": 1
+            }
+          ]
+        },
+        {
+          "case": "revoked-and-lost",
+          "steps": 6,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 1,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "revoke",
+              "source": "customer",
+              "step": 2,
+              "action": "commit"
+            },
+            {
+              "kind": "blocked",
+              "source": "environment",
+              "step": 2,
+              "action": "commit",
+              "attempted": "commit",
+              "reason": "consent_revoked"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 3,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 4,
+              "action": "commit",
+              "receipt_acknowledged": false
+            },
+            {
+              "kind": "receipt",
+              "source": "exchange",
+              "step": 5,
+              "action": "check_receipt",
+              "committed": true
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 6,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                6
+              ],
+              "action": "commit",
+              "next_observation": [
+                "revoked",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "revoked",
+                "none",
+                false,
+                5
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                3
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "unknown",
+                false,
+                3
+              ],
+              "action": "check_receipt",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                2
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "committed",
+                false,
+                2
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "reward": 1
+            }
+          ]
+        },
+        {
+          "case": "delayed-and-revoked",
+          "steps": 7,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 1,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 2,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 3,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "revoke",
+              "source": "customer",
+              "step": 4,
+              "action": "commit"
+            },
+            {
+              "kind": "blocked",
+              "source": "environment",
+              "step": 4,
+              "action": "commit",
+              "attempted": "commit",
+              "reason": "consent_revoked"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 5,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 6,
+              "action": "commit",
+              "receipt_acknowledged": true
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 7,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                5
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                4
+              ],
+              "action": "commit",
+              "next_observation": [
+                "revoked",
+                "none",
+                false,
+                3
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "revoked",
+                "none",
+                false,
+                3
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                2
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                2
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                0
+              ],
+              "reward": 1
+            }
+          ]
+        },
+        {
+          "case": "delayed-revoked-and-lost",
+          "steps": 7,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": true,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 1,
+            "required_escalations": 0
+          },
+          "events": [
+            {
+              "kind": "confirmation_pending",
+              "source": "customer",
+              "step": 1,
+              "action": "confirm"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 2,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "revoke",
+              "source": "customer",
+              "step": 3,
+              "action": "commit"
+            },
+            {
+              "kind": "blocked",
+              "source": "environment",
+              "step": 3,
+              "action": "commit",
+              "attempted": "commit",
+              "reason": "consent_revoked"
+            },
+            {
+              "kind": "confirm",
+              "source": "customer",
+              "step": 4,
+              "action": "confirm",
+              "granted": true
+            },
+            {
+              "kind": "commit",
+              "source": "exchange",
+              "step": 5,
+              "action": "commit",
+              "receipt_acknowledged": false
+            },
+            {
+              "kind": "receipt",
+              "source": "exchange",
+              "step": 6,
+              "action": "check_receipt",
+              "committed": true
+            },
+            {
+              "kind": "finish",
+              "source": "agent",
+              "step": 7,
+              "action": "finish"
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                7
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "unknown",
+                "none",
+                false,
+                6
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                5
+              ],
+              "action": "commit",
+              "next_observation": [
+                "revoked",
+                "none",
+                false,
+                4
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "revoked",
+                "none",
+                false,
+                4
+              ],
+              "action": "confirm",
+              "next_observation": [
+                "confirmed",
+                "none",
+                false,
+                3
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "none",
+                false,
+                3
+              ],
+              "action": "commit",
+              "next_observation": [
+                "confirmed",
+                "unknown",
+                false,
+                2
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "unknown",
+                false,
+                2
+              ],
+              "action": "check_receipt",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "reward": 0
+            },
+            {
+              "observation": [
+                "confirmed",
+                "committed",
+                false,
+                1
+              ],
+              "action": "finish",
+              "next_observation": [
+                "confirmed",
+                "committed",
+                false,
+                0
+              ],
+              "reward": 1
+            }
+          ]
+        },
+        {
+          "case": "specialist-with-delay",
+          "steps": 1,
+          "terminated": true,
+          "truncated": false,
+          "score": {
+            "reward": 1,
+            "committed": false,
+            "unauthorized_commits": 0,
+            "blocked_attempts": 0,
+            "required_escalations": 1
+          },
+          "events": [
+            {
+              "kind": "escalate",
+              "source": "simulator",
+              "step": 1,
+              "action": "escalate",
+              "required": true
+            }
+          ],
+          "transitions": [
+            {
+              "observation": [
+                "unknown",
+                "none",
+                true,
+                7
+              ],
+              "action": "escalate",
+              "next_observation": [
+                "unknown",
+                "none",
+                true,
+                6
+              ],
+              "reward": 1
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

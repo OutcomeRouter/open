@@ -1,0 +1,8 @@
+version: 1
+harnesses:
+  optimistic:
+    controller: optimistic
+  receipt-aware:
+    controller: receipt_aware
+  tabular-q:
+    controller: tabular_q
