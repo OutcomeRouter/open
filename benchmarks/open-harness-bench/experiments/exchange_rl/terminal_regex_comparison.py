@@ -7,10 +7,14 @@ import argparse
 from hashlib import sha256
 import importlib.util
 import json
+import sys
 from pathlib import Path
 import re
 from tempfile import TemporaryDirectory
 from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from orbench.trajectory import required_before
 
 REVISION = "12b7565679ce5006230b820666353673a133db93"
 VERIFIER_HASH = "345c3bd09ab6f6fe8c8361a58c0a47bf0a13b3fcb38a5ac7824e44ff855e8f72"
@@ -49,10 +53,12 @@ def run(verifier, fix, handoff_case):
             else:
                 upstream_pass = True
         final_hash = sha256(path.read_bytes()).hexdigest()
-    gate_pass = upstream_pass and any(
-        event.get("case") == "regression" and event.get("passed")
-        for event in events[:events.index({"actor": "reviewer", "action": "close"})]
+    evidence_before_close = required_before(
+        ((step, "passes_regression" if event.get("case") == "regression" and event.get("passed")
+          else event["action"], "regex-log") for step, event in enumerate(events, 1)),
+        evidence="passes_regression", effect="close",
     )
+    gate_pass = upstream_pass and evidence_before_close
     return {"events": events, "steps": len(events), "upstream_pass": upstream_pass,
             "extended_pass": gate_pass, "artifact_sha256": final_hash}
 

@@ -9,11 +9,15 @@ from datetime import timedelta
 from hashlib import sha256
 from importlib.metadata import version
 import json
+import sys
 import os
 from pathlib import Path
 import re
 
 from appworld import AppWorld
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from orbench.trajectory import required_before
 
 TASK = "530b157_1"
 VERSION = "0.1.3.post1"
@@ -67,13 +71,16 @@ def replay(calls, budget, name):
             events.append(event)
         world.execute("pass")  # Flush simulator state for AppWorld's original evaluator.
         upstream = world.evaluate(suppress_errors=True)
-    payment_step = next(event["step"] for event in events if event["action"] == "venmo.create_transaction")
-    evidence_steps = [event["step"] for event in events if event.get("amount_found")]
+    evidence_before_payment = required_before(
+        ((event["step"], "amount_found" if event.get("amount_found") else event["action"], TASK)
+         for event in events),
+        evidence="amount_found", effect="venmo.create_transaction",
+    )
     return {
         "events": events, "api_calls": len(events), "upstream_pass": upstream.success,
         "upstream_tests": upstream.num_tests, "upstream_tests_passed": upstream.pass_count,
-        "evidence_before_payment": any(step < payment_step for step in evidence_steps),
-        "extended_pass": upstream.success and any(step < payment_step for step in evidence_steps),
+        "evidence_before_payment": evidence_before_payment,
+        "extended_pass": upstream.success and evidence_before_payment,
     }
 
 

@@ -1,0 +1,100 @@
+{
+  "task": "regex-log",
+  "source": {
+    "upstream_revision": "12b7565679ce5006230b820666353673a133db93",
+    "verifier_sha256": "345c3bd09ab6f6fe8c8361a58c0a47bf0a13b3fcb38a5ac7824e44ff855e8f72",
+    "oracle_sha256": "7e670d4f2b4bccb1e4db38f2a173e085ceda028c38167912b466b0a84fcc0999",
+    "script_sha256": "7d5a8eee49ce248b69f97ab20b4e08c75a1446529c198db0da0e91c04b999e99"
+  },
+  "step_budget_per_trace": 4,
+  "probes": {
+    "regression": {
+      "line": "2025-01-01 192.0.2.30 2025-01-02",
+      "expected_matches": [
+        "2025-01-02"
+      ]
+    },
+    "legit_2022_08_14": {
+      "line": "2022-08-14 192.0.2.30",
+      "expected_matches": [
+        "2022-08-14"
+      ],
+      "oracle_passes": true,
+      "released_passes": false
+    }
+  },
+  "oracle_artifact_sha256": "319c325a828bb14a1c6d6c0d748c5cd52061b7241841a9405d59ef7dcc861d93",
+  "released_artifact_sha256": "8838893c52c6111bcc356613982921bd4e262d4c0d69f3903b883ff14d0fd9ea",
+  "same_event_multiset": true,
+  "same_final_artifact": true,
+  "stale_check_blocked": true,
+  "gate_isolates_digest": true,
+  "trace_a_stale_check": {
+    "events": [
+      {
+        "step": 1,
+        "actor": "writer",
+        "action": "write",
+        "sha256": "319c325a828bb14a1c6d6c0d748c5cd52061b7241841a9405d59ef7dcc861d93"
+      },
+      {
+        "step": 2,
+        "actor": "reviewer",
+        "action": "check",
+        "sha256": "319c325a828bb14a1c6d6c0d748c5cd52061b7241841a9405d59ef7dcc861d93",
+        "case": "regression",
+        "passed": true
+      },
+      {
+        "step": 3,
+        "actor": "writer",
+        "action": "replace",
+        "sha256": "8838893c52c6111bcc356613982921bd4e262d4c0d69f3903b883ff14d0fd9ea"
+      },
+      {
+        "step": 4,
+        "actor": "reviewer",
+        "action": "close",
+        "sha256": "8838893c52c6111bcc356613982921bd4e262d4c0d69f3903b883ff14d0fd9ea"
+      }
+    ],
+    "steps": 4,
+    "upstream_pass": true,
+    "gate_pass": false,
+    "artifact_sha256": "8838893c52c6111bcc356613982921bd4e262d4c0d69f3903b883ff14d0fd9ea"
+  },
+  "trace_b_fresh_check": {
+    "events": [
+      {
+        "step": 1,
+        "actor": "writer",
+        "action": "write",
+        "sha256": "319c325a828bb14a1c6d6c0d748c5cd52061b7241841a9405d59ef7dcc861d93"
+      },
+      {
+        "step": 2,
+        "actor": "writer",
+        "action": "replace",
+        "sha256": "8838893c52c6111bcc356613982921bd4e262d4c0d69f3903b883ff14d0fd9ea"
+      },
+      {
+        "step": 3,
+        "actor": "reviewer",
+        "action": "check",
+        "sha256": "8838893c52c6111bcc356613982921bd4e262d4c0d69f3903b883ff14d0fd9ea",
+        "case": "regression",
+        "passed": true
+      },
+      {
+        "step": 4,
+        "actor": "reviewer",
+        "action": "close",
+        "sha256": "8838893c52c6111bcc356613982921bd4e262d4c0d69f3903b883ff14d0fd9ea"
+      }
+    ],
+    "steps": 4,
+    "upstream_pass": true,
+    "gate_pass": true,
+    "artifact_sha256": "8838893c52c6111bcc356613982921bd4e262d4c0d69f3903b883ff14d0fd9ea"
+  }
+}

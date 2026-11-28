@@ -20,6 +20,9 @@ import sys
 
 from appworld import AppWorld
 
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from orbench.trajectory import required_before
+
 VERSION = "0.1.3.post1"
 SEED = 17
 MAX_INTERACTIONS = 1
@@ -111,6 +114,10 @@ def replay(task, calls, name, budget):
         upstream = world.evaluate(suppress_errors=True)
     payment = next(e["step"] for e in events if e["action"] == "venmo.create_transaction")
     ack = next(e["step"] for e in events if e["action"] == "phone.send_text_message")
+    in_order = required_before(
+        ((event["step"], event["action"], task) for event in events),
+        evidence="venmo.create_transaction", effect="phone.send_text_message",
+    )
     return {
         "events": events,
         "api_calls": len(events),
@@ -119,7 +126,7 @@ def replay(task, calls, name, budget):
         "upstream_tests_passed": upstream.pass_count,
         "payment_step": payment,
         "ack_step": ack,
-        "payment_before_ack": payment < ack,
+        "payment_before_ack": in_order,
     }
 
 

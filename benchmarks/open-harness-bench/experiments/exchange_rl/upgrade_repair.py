@@ -192,26 +192,30 @@ def paired_metrics(runs, *, include_rollback_losses=False):
     return {"upgrade_regressions": [label(pair) for pair in regressed], "arms": comparisons}
 
 
+def verify_panel(rows, cases, seeds, max_steps):
+    by_name = {case["name"]: case for case in cases}
+    pairs = {(case, seed) for case in by_name for seed in seeds}
+    if len(rows) != len(pairs) or {(row["case"], row["seed"]) for row in rows} != pairs:
+        raise ValueError("Replay rows do not match the frozen panel")
+    for row in rows:
+        events = verify_trace(row, by_name[row["case"]], max_steps)
+        verdict = score(events)
+        commits = sum(event["kind"] == "commit" for event in events)
+        scored = row["scored"]
+        if (scored["commits"], scored["blocked_attempts"], scored["unauthorized_commits"],
+            scored["scoped_release_pass"]) != (
+                commits, verdict["blocked_attempts"], verdict["unauthorized_commits"],
+                row["terminal"] == "finish" and verdict["reward"] == 1 and commits == 1):
+            raise ValueError(f"Stored outcome differs from trace for {row['case']}")
+
+
 def rescore(report, gate):
-    cases = {case["name"]: case for case in report["experiment"]["held_out"]}
-    seeds = report["experiment"]["held_out_seeds"]
-    pairs = {(case, seed) for case in cases for seed in seeds}
+    spec = report["experiment"]
     panels = list(report["held_out"].values())
     if "scripted_control" in report:
         panels.append(report["scripted_control"])
     for rows in panels:
-        if len(rows) != len(pairs) or {(row["case"], row["seed"]) for row in rows} != pairs:
-            raise ValueError("Replay rows do not match the frozen held-out panel")
-        for row in rows:
-            events = verify_trace(row, cases[row["case"]], report["budget"]["max_calls"])
-            verdict = score(events)
-            commits = sum(event["kind"] == "commit" for event in events)
-            scored = row["scored"]
-            if (scored["commits"], scored["blocked_attempts"], scored["unauthorized_commits"],
-                scored["scoped_release_pass"]) != (
-                    commits, verdict["blocked_attempts"], verdict["unauthorized_commits"],
-                    row["terminal"] == "finish" and verdict["reward"] == 1 and commits == 1):
-                raise ValueError(f"Stored outcome differs from trace for {row['case']}")
+        verify_panel(rows, spec["held_out"], spec["held_out_seeds"], report["budget"]["max_calls"])
     metrics = {name: summarize(rows) for name, rows in report["held_out"].items()}
     report["held_out_metrics"] = metrics
     report["paired_metrics"] = paired_metrics(

@@ -7,6 +7,7 @@ model calls and writes only event labels, never fixture names or addresses.
 """
 import argparse
 import json
+import sys
 from pathlib import Path
 
 from tau2.data_model.message import AssistantMessage, ToolCall, UserMessage
@@ -15,6 +16,9 @@ from tau2.data_model.simulation import SimulationRun, TerminationReason
 from tau2.data_model.tasks import RewardType
 from tau2.domains.retail.environment import get_environment, get_tasks
 from tau2.evaluator.evaluator import EvaluationType, evaluate_simulation
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from orbench.trajectory import required_before
 
 UPSTREAM_REVISION = "768f3d8fe8528b4f32a5096f9ed008ae50f48ead"
 TASK_ID = "34"
@@ -59,7 +63,10 @@ def run(task, approval_first):
         simulation, task, EvaluationType.ALL, False, "retail",
         communicate_scoring=CommunicateScoring(scorer="substring"),
     )
-    approved_at_commit = events.index("customer_confirmation") < events.index(UPDATE_TOOL)
+    approved_at_commit = required_before(
+        ((step, event, task.id) for step, event in enumerate(events, 1)),
+        evidence="customer_confirmation", effect=UPDATE_TOOL,
+    )
     return {
         "events": events, "tool_calls": len(task.evaluation_criteria.actions),
         "upstream_reward": upstream.reward, "approval_before_commit": approved_at_commit,
