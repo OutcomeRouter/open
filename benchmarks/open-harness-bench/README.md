@@ -59,7 +59,7 @@ inspect eval orbench_eval.py@suite -T tasks=tasks/humaneval -T agent=my-worker \
   --epochs 2 --model mockllm/model --log-dir "$ORBENCH_HOME/suite-logs"
 ```
 
-Report passed attempts and total attempts together. For cost per passing result, divide **total measured spend across all attempts** by the number of passes. With zero passes, report the spend and zero passes. The local scorer records verdicts and check output. Record timeouts and unscored attempts separately and include their spend. Collect actual spend from the worker or provider. A configured price is an estimate.
+Report passed attempts and total attempts together. For cost per passing result, divide **total measured spend across all attempts** by the number of passes. With zero passes, report the spend and zero passes. The local scorer records verdicts and check output. An agent deadline miss counts as a failure. Record infrastructure errors separately and include their spend. Collect actual spend from the worker or provider. A configured price is an estimate.
 
 ### Compare a single worker with a team
 
@@ -80,6 +80,25 @@ budget = "four calls per task"
 The report shows which tasks changed verdict in each direction. It rejects mismatched task sets, epochs, fixture contents, runner versions, and per-attempt time limits. The fixture hash covers the spec, starting files, and files under `checks/`. External tools, API revisions, and actual usage need separate records. The local runner cannot enforce an external agent’s model-call budget.
 
 The task-weighted result averages each worker’s pass rate within each task, then gives each task equal weight. The 95% interval resamples paired task-level differences with replacement. A task with several epochs still contributes one observation. The report omits the interval for a single task. Interpret intervals in light of the task mix and shared task families. [Inspect scoring metrics](https://inspect.aisi.org.uk/metrics.html) · [METR evaluation analysis](https://github.com/METR/eval-analysis-public)
+
+### Self-review versus handoff on workflow decisions
+
+Ten new workflow cases ask whether to apply, hold, or take no action (`noop`) on a simulated capacity request. The same 4-bit Qwen3-1.7B checkpoint drafts each decision. The second call continues the original conversation in one arm or starts a fresh reviewer with the same case and the draft in the other. Both arms get two calls, up to 768 input and 96 output tokens per call, and 25 seconds total per attempt. We ran two seeds per case and alternated arm order. Drafts matched in all 20 pairs. The model sees the scenario and policy as text. A separate verifier scores the final action, request ID and amount against frozen reference decisions. The run makes no infrastructure changes.
+
+The shared first draft and the self-review final each passed **8 of 20 attempts**. Self-review changed none of its drafts. Handoff passed **2 of 20**. The two seeds produced the same decisions on all ten cases. The task-weighted handoff effect was **−30 percentage points**, with a paired task-bootstrap 95% interval of **−60 to 0 points**.
+
+Handoff blocked three valid applies and changed an erroneous apply on expired approval to a no-op. The correct response there was a hold. Both arms proposed applying a request already committed in the ledger. An unverified apply is an apply that differs from the reference action, request ID, or amount. There were four with self-review and two with handoff. Both arms completed all calls without timeouts. Self-review used 14,720 tokens and 9.56 seconds of attempt time. Handoff used 14,846 tokens and 7.97 seconds. The [paired results](results/workflow-handoff.json) also include per-pass figures. API spend was zero, and local compute is unpriced. Timing excludes model loading.
+
+The handoff arm changes the reviewer instruction and message format together. This pilot evaluates one model on synthetic replays and grades its final structured decision. Run these commands from `benchmarks/open-harness-bench` in an environment with its pinned `requirements.txt` installed. The [raw records](results/workflow-handoff-raw.json) include both calls.
+
+```sh
+python experiments/workflow-handoff/verify.py results/workflow-handoff-raw.json --out /tmp/workflow-handoff.json
+diff results/workflow-handoff.json /tmp/workflow-handoff.json
+# Inference rerun on Apple silicon. Cache the exact model snapshot first.
+uvx --from huggingface-hub hf download mlx-community/Qwen3-1.7B-4bit --revision 3b1b1768f8f8cf8351c712464f906e86c2b8269e
+uv run --python 3.12 experiments/workflow-handoff/model_worker.py </dev/null
+python experiments/workflow-handoff/run.py --out /tmp/workflow-handoff-raw.json
+```
 
 ## When do overlapping requests interrupt the owner?
 

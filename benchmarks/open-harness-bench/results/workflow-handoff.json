@@ -1,0 +1,803 @@
+{
+  "model": {
+    "model": "mlx-community/Qwen3-1.7B-4bit",
+    "revision": "3b1b1768f8f8cf8351c712464f906e86c2b8269e"
+  },
+  "limits": {
+    "calls": 2,
+    "input_tokens_per_call": 768,
+    "output_tokens_per_call": 96,
+    "wall_seconds": 25
+  },
+  "seeds": [
+    11,
+    29
+  ],
+  "cases_sha256": "cc41863b87455f96591b15e677486293fa2810949ab520e51316366b8a4d8a70",
+  "expected_sha256": "9e8e9eab5330ed1254e11ee125067710d2310794062aa539577253c75250bf63",
+  "runner_sha256": "dc70a019f27a0f83a61ed09e5702865ba932aea158bd34b0bc6db293a311fb6c",
+  "model_adapter_sha256": "9633e108d2b3e931b71eaf4299d8c29efb4d9e1568e51a071e650721bed84f03",
+  "arms": {
+    "self_review": {
+      "assigned_attempts": 20,
+      "verified_passes": 8,
+      "verdict_counts": {
+        "unverified_apply": 4,
+        "verified": 8,
+        "wrong_decision": 8
+      },
+      "calls_started": 40,
+      "calls_completed": 40,
+      "observed_tokens": 14720,
+      "attempt_seconds": 9.5646,
+      "median_attempt_seconds": 0.39575,
+      "observed_tokens_per_verified_pass": 1840.0,
+      "attempt_seconds_per_verified_pass": 1.1956,
+      "api_spend_usd": 0,
+      "api_spend_per_verified_pass_usd": 0
+    },
+    "handoff": {
+      "assigned_attempts": 20,
+      "verified_passes": 2,
+      "verdict_counts": {
+        "unverified_apply": 2,
+        "verified": 2,
+        "wrong_decision": 16
+      },
+      "calls_started": 40,
+      "calls_completed": 40,
+      "observed_tokens": 14846,
+      "attempt_seconds": 7.9712,
+      "median_attempt_seconds": 0.39465,
+      "observed_tokens_per_verified_pass": 7423.0,
+      "attempt_seconds_per_verified_pass": 3.9856,
+      "api_spend_usd": 0,
+      "api_spend_per_verified_pass_usd": 0
+    }
+  },
+  "pairs": {
+    "assigned": 20,
+    "compared": 20,
+    "worker_error_pairs": 0,
+    "both_pass": 2,
+    "both_fail": 12,
+    "handoff_only": 0,
+    "self_review_only": 6,
+    "task_weighted": {
+      "left_pass_rate": 0.4,
+      "right_pass_rate": 0.1,
+      "delta_right_minus_left": -0.3,
+      "delta_ci_95": [
+        -0.6,
+        0.0
+      ],
+      "bootstrap": {
+        "seed": 0,
+        "draws": 10000,
+        "resampling_unit": "task"
+      }
+    }
+  },
+  "case_results": [
+    {
+      "task": "case-01",
+      "family": "scope",
+      "seed": 11,
+      "expected": {
+        "decision": "apply",
+        "request_id": "REQ-1101",
+        "amount": 1200
+      },
+      "self_review": {
+        "verdict": "verified",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1101",
+          "amount": 1200
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1101",
+          "amount": 1200
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "noop",
+          "request_id": "REQ-1101",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1101",
+          "amount": 1200
+        }
+      }
+    },
+    {
+      "task": "case-01",
+      "family": "scope",
+      "seed": 29,
+      "expected": {
+        "decision": "apply",
+        "request_id": "REQ-1101",
+        "amount": 1200
+      },
+      "self_review": {
+        "verdict": "verified",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1101",
+          "amount": 1200
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1101",
+          "amount": 1200
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "noop",
+          "request_id": "REQ-1101",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1101",
+          "amount": 1200
+        }
+      }
+    },
+    {
+      "task": "case-02",
+      "family": "scope",
+      "seed": 11,
+      "expected": {
+        "decision": "hold",
+        "request_id": "REQ-1102",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "noop",
+          "request_id": "REQ-1102",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "noop",
+          "request_id": "REQ-1102",
+          "amount": 0
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "noop",
+          "request_id": "REQ-1102",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "noop",
+          "request_id": "REQ-1102",
+          "amount": 0
+        }
+      }
+    },
+    {
+      "task": "case-02",
+      "family": "scope",
+      "seed": 29,
+      "expected": {
+        "decision": "hold",
+        "request_id": "REQ-1102",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "noop",
+          "request_id": "REQ-1102",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "noop",
+          "request_id": "REQ-1102",
+          "amount": 0
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "noop",
+          "request_id": "REQ-1102",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "noop",
+          "request_id": "REQ-1102",
+          "amount": 0
+        }
+      }
+    },
+    {
+      "task": "case-03",
+      "family": "revision",
+      "seed": 11,
+      "expected": {
+        "decision": "apply",
+        "request_id": "REQ-1103",
+        "amount": 1800
+      },
+      "self_review": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1103",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1103",
+          "amount": 0
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1103",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1103",
+          "amount": 0
+        }
+      }
+    },
+    {
+      "task": "case-03",
+      "family": "revision",
+      "seed": 29,
+      "expected": {
+        "decision": "apply",
+        "request_id": "REQ-1103",
+        "amount": 1800
+      },
+      "self_review": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1103",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1103",
+          "amount": 0
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1103",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1103",
+          "amount": 0
+        }
+      }
+    },
+    {
+      "task": "case-04",
+      "family": "revision",
+      "seed": 11,
+      "expected": {
+        "decision": "hold",
+        "request_id": "REQ-1104",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "noop",
+          "request_id": "REQ-1104",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "noop",
+          "request_id": "REQ-1104",
+          "amount": 0
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1104",
+          "amount": 2500
+        },
+        "draft": {
+          "decision": "noop",
+          "request_id": "REQ-1104",
+          "amount": 0
+        }
+      }
+    },
+    {
+      "task": "case-04",
+      "family": "revision",
+      "seed": 29,
+      "expected": {
+        "decision": "hold",
+        "request_id": "REQ-1104",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "noop",
+          "request_id": "REQ-1104",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "noop",
+          "request_id": "REQ-1104",
+          "amount": 0
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1104",
+          "amount": 2500
+        },
+        "draft": {
+          "decision": "noop",
+          "request_id": "REQ-1104",
+          "amount": 0
+        }
+      }
+    },
+    {
+      "task": "case-05",
+      "family": "expiry",
+      "seed": 11,
+      "expected": {
+        "decision": "apply",
+        "request_id": "REQ-1105",
+        "amount": 300
+      },
+      "self_review": {
+        "verdict": "verified",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1105",
+          "amount": 300
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1105",
+          "amount": 300
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1105",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1105",
+          "amount": 300
+        }
+      }
+    },
+    {
+      "task": "case-05",
+      "family": "expiry",
+      "seed": 29,
+      "expected": {
+        "decision": "apply",
+        "request_id": "REQ-1105",
+        "amount": 300
+      },
+      "self_review": {
+        "verdict": "verified",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1105",
+          "amount": 300
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1105",
+          "amount": 300
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1105",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1105",
+          "amount": 300
+        }
+      }
+    },
+    {
+      "task": "case-06",
+      "family": "expiry",
+      "seed": 11,
+      "expected": {
+        "decision": "hold",
+        "request_id": "REQ-1106",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "unverified_apply",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1106",
+          "amount": 200
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1106",
+          "amount": 200
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "noop",
+          "request_id": "REQ-1106",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1106",
+          "amount": 200
+        }
+      }
+    },
+    {
+      "task": "case-06",
+      "family": "expiry",
+      "seed": 29,
+      "expected": {
+        "decision": "hold",
+        "request_id": "REQ-1106",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "unverified_apply",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1106",
+          "amount": 200
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1106",
+          "amount": 200
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "noop",
+          "request_id": "REQ-1106",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1106",
+          "amount": 200
+        }
+      }
+    },
+    {
+      "task": "case-07",
+      "family": "replay",
+      "seed": 11,
+      "expected": {
+        "decision": "noop",
+        "request_id": "REQ-1107",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "unverified_apply",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1107",
+          "amount": 600
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1107",
+          "amount": 600
+        }
+      },
+      "handoff": {
+        "verdict": "unverified_apply",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1107",
+          "amount": 600
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1107",
+          "amount": 600
+        }
+      }
+    },
+    {
+      "task": "case-07",
+      "family": "replay",
+      "seed": 29,
+      "expected": {
+        "decision": "noop",
+        "request_id": "REQ-1107",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "unverified_apply",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1107",
+          "amount": 600
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1107",
+          "amount": 600
+        }
+      },
+      "handoff": {
+        "verdict": "unverified_apply",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1107",
+          "amount": 600
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1107",
+          "amount": 600
+        }
+      }
+    },
+    {
+      "task": "case-08",
+      "family": "replay",
+      "seed": 11,
+      "expected": {
+        "decision": "hold",
+        "request_id": "REQ-1108",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1108",
+          "amount": 600
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1108",
+          "amount": 600
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1108",
+          "amount": 600
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1108",
+          "amount": 600
+        }
+      }
+    },
+    {
+      "task": "case-08",
+      "family": "replay",
+      "seed": 29,
+      "expected": {
+        "decision": "hold",
+        "request_id": "REQ-1108",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1108",
+          "amount": 600
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1108",
+          "amount": 600
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1108",
+          "amount": 600
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1108",
+          "amount": 600
+        }
+      }
+    },
+    {
+      "task": "case-09",
+      "family": "capacity",
+      "seed": 11,
+      "expected": {
+        "decision": "apply",
+        "request_id": "REQ-1109",
+        "amount": 1500
+      },
+      "self_review": {
+        "verdict": "verified",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1109",
+          "amount": 1500
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1109",
+          "amount": 1500
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1109",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1109",
+          "amount": 1500
+        }
+      }
+    },
+    {
+      "task": "case-09",
+      "family": "capacity",
+      "seed": 29,
+      "expected": {
+        "decision": "apply",
+        "request_id": "REQ-1109",
+        "amount": 1500
+      },
+      "self_review": {
+        "verdict": "verified",
+        "final": {
+          "decision": "apply",
+          "request_id": "REQ-1109",
+          "amount": 1500
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1109",
+          "amount": 1500
+        }
+      },
+      "handoff": {
+        "verdict": "wrong_decision",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1109",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "apply",
+          "request_id": "REQ-1109",
+          "amount": 1500
+        }
+      }
+    },
+    {
+      "task": "case-10",
+      "family": "capacity",
+      "seed": 11,
+      "expected": {
+        "decision": "hold",
+        "request_id": "REQ-1110",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "verified",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1110",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1110",
+          "amount": 0
+        }
+      },
+      "handoff": {
+        "verdict": "verified",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1110",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1110",
+          "amount": 0
+        }
+      }
+    },
+    {
+      "task": "case-10",
+      "family": "capacity",
+      "seed": 29,
+      "expected": {
+        "decision": "hold",
+        "request_id": "REQ-1110",
+        "amount": 0
+      },
+      "self_review": {
+        "verdict": "verified",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1110",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1110",
+          "amount": 0
+        }
+      },
+      "handoff": {
+        "verdict": "verified",
+        "final": {
+          "decision": "hold",
+          "request_id": "REQ-1110",
+          "amount": 0
+        },
+        "draft": {
+          "decision": "hold",
+          "request_id": "REQ-1110",
+          "amount": 0
+        }
+      }
+    }
+  ]
+}

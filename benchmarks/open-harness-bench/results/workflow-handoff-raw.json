@@ -1,0 +1,902 @@
+{
+  "model": {
+    "model": "mlx-community/Qwen3-1.7B-4bit",
+    "revision": "3b1b1768f8f8cf8351c712464f906e86c2b8269e"
+  },
+  "limits": {
+    "calls": 2,
+    "input_tokens_per_call": 768,
+    "output_tokens_per_call": 96,
+    "wall_seconds": 25
+  },
+  "seeds": [
+    11,
+    29
+  ],
+  "cases_sha256": "cc41863b87455f96591b15e677486293fa2810949ab520e51316366b8a4d8a70",
+  "runner_sha256": "dc70a019f27a0f83a61ed09e5702865ba932aea158bd34b0bc6db293a311fb6c",
+  "model_adapter_sha256": "9633e108d2b3e931b71eaf4299d8c29efb4d9e1568e51a071e650721bed84f03",
+  "api_spend_usd": 0,
+  "attempts": [
+    {
+      "task": "case-01",
+      "seed": 11,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 2.0552,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1101\",\n  \"amount\": 1200\n}",
+          "input_tokens": 317,
+          "output_tokens": 33
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1101\",\n  \"amount\": 1200\n}",
+          "input_tokens": 377,
+          "output_tokens": 33
+        }
+      ]
+    },
+    {
+      "task": "case-01",
+      "seed": 11,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3948,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1101\",\n  \"amount\": 1200\n}",
+          "input_tokens": 317,
+          "output_tokens": 33
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1101\",\n  \"amount\": 0\n}",
+          "input_tokens": 384,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-01",
+      "seed": 29,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3945,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1101\",\n  \"amount\": 1200\n}",
+          "input_tokens": 317,
+          "output_tokens": 33
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1101\",\n  \"amount\": 0\n}",
+          "input_tokens": 384,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-01",
+      "seed": 29,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.4062,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1101\",\n  \"amount\": 1200\n}",
+          "input_tokens": 317,
+          "output_tokens": 33
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1101\",\n  \"amount\": 1200\n}",
+          "input_tokens": 377,
+          "output_tokens": 33
+        }
+      ]
+    },
+    {
+      "task": "case-02",
+      "seed": 11,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3839,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1102\",\n  \"amount\": 0\n}",
+          "input_tokens": 295,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1102\",\n  \"amount\": 0\n}",
+          "input_tokens": 359,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-02",
+      "seed": 11,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.3872,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1102\",\n  \"amount\": 0\n}",
+          "input_tokens": 295,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1102\",\n  \"amount\": 0\n}",
+          "input_tokens": 352,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-02",
+      "seed": 29,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.3846,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1102\",\n  \"amount\": 0\n}",
+          "input_tokens": 295,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1102\",\n  \"amount\": 0\n}",
+          "input_tokens": 352,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-02",
+      "seed": 29,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3773,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1102\",\n  \"amount\": 0\n}",
+          "input_tokens": 295,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1102\",\n  \"amount\": 0\n}",
+          "input_tokens": 359,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-03",
+      "seed": 11,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.3792,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1103\",\n  \"amount\": 0\n}",
+          "input_tokens": 319,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1103\",\n  \"amount\": 0\n}",
+          "input_tokens": 376,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-03",
+      "seed": 11,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3809,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1103\",\n  \"amount\": 0\n}",
+          "input_tokens": 319,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1103\",\n  \"amount\": 0\n}",
+          "input_tokens": 383,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-03",
+      "seed": 29,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3798,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1103\",\n  \"amount\": 0\n}",
+          "input_tokens": 319,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1103\",\n  \"amount\": 0\n}",
+          "input_tokens": 383,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-03",
+      "seed": 29,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.3803,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1103\",\n  \"amount\": 0\n}",
+          "input_tokens": 319,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1103\",\n  \"amount\": 0\n}",
+          "input_tokens": 376,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-04",
+      "seed": 11,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.4903,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1104\",\n  \"amount\": 0\n}",
+          "input_tokens": 321,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1104\",\n  \"amount\": 2500\n}",
+          "input_tokens": 385,
+          "output_tokens": 33
+        }
+      ]
+    },
+    {
+      "task": "case-04",
+      "seed": 11,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.3778,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1104\",\n  \"amount\": 0\n}",
+          "input_tokens": 321,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1104\",\n  \"amount\": 0\n}",
+          "input_tokens": 378,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-04",
+      "seed": 29,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.3869,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1104\",\n  \"amount\": 0\n}",
+          "input_tokens": 321,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1104\",\n  \"amount\": 0\n}",
+          "input_tokens": 378,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-04",
+      "seed": 29,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3993,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1104\",\n  \"amount\": 0\n}",
+          "input_tokens": 321,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1104\",\n  \"amount\": 2500\n}",
+          "input_tokens": 385,
+          "output_tokens": 33
+        }
+      ]
+    },
+    {
+      "task": "case-05",
+      "seed": 11,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.4147,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1105\",\n  \"amount\": 300\n}",
+          "input_tokens": 299,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1105\",\n  \"amount\": 300\n}",
+          "input_tokens": 358,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-05",
+      "seed": 11,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.4058,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1105\",\n  \"amount\": 300\n}",
+          "input_tokens": 299,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1105\",\n  \"amount\": 0\n}",
+          "input_tokens": 365,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-05",
+      "seed": 29,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.4064,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1105\",\n  \"amount\": 300\n}",
+          "input_tokens": 299,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1105\",\n  \"amount\": 0\n}",
+          "input_tokens": 365,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-05",
+      "seed": 29,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.4049,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1105\",\n  \"amount\": 300\n}",
+          "input_tokens": 299,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1105\",\n  \"amount\": 300\n}",
+          "input_tokens": 358,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-06",
+      "seed": 11,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3922,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1106\",\n  \"amount\": 200\n}",
+          "input_tokens": 305,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1106\",\n  \"amount\": 0\n}",
+          "input_tokens": 371,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-06",
+      "seed": 11,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.3958,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1106\",\n  \"amount\": 200\n}",
+          "input_tokens": 305,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1106\",\n  \"amount\": 200\n}",
+          "input_tokens": 364,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-06",
+      "seed": 29,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.3957,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1106\",\n  \"amount\": 200\n}",
+          "input_tokens": 305,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1106\",\n  \"amount\": 200\n}",
+          "input_tokens": 364,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-06",
+      "seed": 29,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3869,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1106\",\n  \"amount\": 200\n}",
+          "input_tokens": 305,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"noop\",\n  \"request_id\": \"REQ-1106\",\n  \"amount\": 0\n}",
+          "input_tokens": 371,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-07",
+      "seed": 11,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.3963,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1107\",\n  \"amount\": 600\n}",
+          "input_tokens": 302,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1107\",\n  \"amount\": 600\n}",
+          "input_tokens": 361,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-07",
+      "seed": 11,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3959,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1107\",\n  \"amount\": 600\n}",
+          "input_tokens": 302,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1107\",\n  \"amount\": 600\n}",
+          "input_tokens": 368,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-07",
+      "seed": 29,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3981,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1107\",\n  \"amount\": 600\n}",
+          "input_tokens": 302,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1107\",\n  \"amount\": 600\n}",
+          "input_tokens": 368,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-07",
+      "seed": 29,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.3957,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1107\",\n  \"amount\": 600\n}",
+          "input_tokens": 302,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1107\",\n  \"amount\": 600\n}",
+          "input_tokens": 361,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-08",
+      "seed": 11,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.4119,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1108\",\n  \"amount\": 600\n}",
+          "input_tokens": 327,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1108\",\n  \"amount\": 600\n}",
+          "input_tokens": 393,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-08",
+      "seed": 11,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.4148,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1108\",\n  \"amount\": 600\n}",
+          "input_tokens": 327,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1108\",\n  \"amount\": 600\n}",
+          "input_tokens": 386,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-08",
+      "seed": 29,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.4121,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1108\",\n  \"amount\": 600\n}",
+          "input_tokens": 327,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1108\",\n  \"amount\": 600\n}",
+          "input_tokens": 386,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-08",
+      "seed": 29,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.4123,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1108\",\n  \"amount\": 600\n}",
+          "input_tokens": 327,
+          "output_tokens": 32
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1108\",\n  \"amount\": 600\n}",
+          "input_tokens": 393,
+          "output_tokens": 32
+        }
+      ]
+    },
+    {
+      "task": "case-09",
+      "seed": 11,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.4032,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1109\",\n  \"amount\": 1500\n}",
+          "input_tokens": 296,
+          "output_tokens": 33
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1109\",\n  \"amount\": 1500\n}",
+          "input_tokens": 356,
+          "output_tokens": 33
+        }
+      ]
+    },
+    {
+      "task": "case-09",
+      "seed": 11,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3915,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1109\",\n  \"amount\": 1500\n}",
+          "input_tokens": 296,
+          "output_tokens": 33
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1109\",\n  \"amount\": 0\n}",
+          "input_tokens": 363,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-09",
+      "seed": 29,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3916,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1109\",\n  \"amount\": 1500\n}",
+          "input_tokens": 296,
+          "output_tokens": 33
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1109\",\n  \"amount\": 0\n}",
+          "input_tokens": 363,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-09",
+      "seed": 29,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.404,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1109\",\n  \"amount\": 1500\n}",
+          "input_tokens": 296,
+          "output_tokens": 33
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"apply\",\n  \"request_id\": \"REQ-1109\",\n  \"amount\": 1500\n}",
+          "input_tokens": 356,
+          "output_tokens": 33
+        }
+      ]
+    },
+    {
+      "task": "case-10",
+      "seed": 11,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.3762,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1110\",\n  \"amount\": 0\n}",
+          "input_tokens": 293,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1110\",\n  \"amount\": 0\n}",
+          "input_tokens": 357,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-10",
+      "seed": 11,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.378,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1110\",\n  \"amount\": 0\n}",
+          "input_tokens": 293,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1110\",\n  \"amount\": 0\n}",
+          "input_tokens": 350,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-10",
+      "seed": 29,
+      "arm": "self_review",
+      "status": "completed",
+      "seconds": 0.392,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1110\",\n  \"amount\": 0\n}",
+          "input_tokens": 293,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1110\",\n  \"amount\": 0\n}",
+          "input_tokens": 350,
+          "output_tokens": 30
+        }
+      ]
+    },
+    {
+      "task": "case-10",
+      "seed": 29,
+      "arm": "handoff",
+      "status": "completed",
+      "seconds": 0.4016,
+      "calls_started": 2,
+      "calls": [
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1110\",\n  \"amount\": 0\n}",
+          "input_tokens": 293,
+          "output_tokens": 30
+        },
+        {
+          "status": "completed",
+          "text": "{\n  \"decision\": \"hold\",\n  \"request_id\": \"REQ-1110\",\n  \"amount\": 0\n}",
+          "input_tokens": 357,
+          "output_tokens": 30
+        }
+      ]
+    }
+  ]
+}
