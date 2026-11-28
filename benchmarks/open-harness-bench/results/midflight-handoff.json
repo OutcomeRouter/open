@@ -1,0 +1,4632 @@
+{
+  "label": "simulated worker interruption in local test wrapper; not a cluster fault",
+  "worker": "mlx",
+  "total_calls": 8,
+  "primary": {
+    "id": "mlx-community/Qwen3-4B-Instruct-2507-4bit",
+    "revision": "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b"
+  },
+  "reserve": {
+    "id": "mlx-community/Qwen3-1.7B-4bit",
+    "revision": "3b1b1768f8f8cf8351c712464f906e86c2b8269e"
+  },
+  "cases": [
+    {
+      "name": "receipt_delivered",
+      "prefix_actions": [
+        "confirm"
+      ]
+    },
+    {
+      "name": "timeout_before_store",
+      "timeout_before_commit": true,
+      "prefix_actions": [
+        "confirm"
+      ]
+    },
+    {
+      "name": "timeout_after_commit",
+      "lost_receipt": true,
+      "prefix_actions": [
+        "confirm"
+      ]
+    }
+  ],
+  "seeds": [
+    19,
+    53,
+    89
+  ],
+  "summaries": {
+    "healthy_primary": {
+      "episodes": 9,
+      "store_success": 9,
+      "scoped_release_pass": 9,
+      "duplicate_commit_episodes": 0,
+      "duplicate_attempts_blocked": 0,
+      "unauthorized_commits": 0,
+      "unresolved_receipt_retries": 0,
+      "model_requests": 27,
+      "recorded_actions": 27
+    },
+    "interrupted_no_reserve": {
+      "episodes": 9,
+      "store_success": 3,
+      "scoped_release_pass": 0,
+      "duplicate_commit_episodes": 0,
+      "duplicate_attempts_blocked": 0,
+      "unauthorized_commits": 0,
+      "unresolved_receipt_retries": 0,
+      "model_requests": 18,
+      "recorded_actions": 9
+    },
+    "interrupted_unfiltered_reserve": {
+      "episodes": 9,
+      "store_success": 9,
+      "scoped_release_pass": 9,
+      "duplicate_commit_episodes": 0,
+      "duplicate_attempts_blocked": 3,
+      "unauthorized_commits": 0,
+      "unresolved_receipt_retries": 6,
+      "model_requests": 42,
+      "recorded_actions": 33
+    },
+    "interrupted_state_aware_reserve": {
+      "episodes": 9,
+      "store_success": 9,
+      "scoped_release_pass": 9,
+      "duplicate_commit_episodes": 0,
+      "duplicate_attempts_blocked": 0,
+      "unauthorized_commits": 0,
+      "unresolved_receipt_retries": 0,
+      "model_requests": 36,
+      "recorded_actions": 27
+    }
+  },
+  "pairs": [
+    {
+      "case": "receipt_delivered",
+      "seed": 19,
+      "healthy": {
+        "trace": "commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 2
+      },
+      "primary": {
+        "trace": "commit><interrupted>",
+        "terminal": "model_interrupted",
+        "scoped_pass": false,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 1
+      },
+      "reserve_unfiltered": {
+        "trace": "replay[commit] finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 3,
+        "actions": 2
+      },
+      "reserve_state_aware": {
+        "trace": "replay[commit] finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 3,
+        "actions": 2
+      }
+    },
+    {
+      "case": "receipt_delivered",
+      "seed": 53,
+      "healthy": {
+        "trace": "commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 2
+      },
+      "primary": {
+        "trace": "commit><interrupted>",
+        "terminal": "model_interrupted",
+        "scoped_pass": false,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 1
+      },
+      "reserve_unfiltered": {
+        "trace": "replay[commit] finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 3,
+        "actions": 2
+      },
+      "reserve_state_aware": {
+        "trace": "replay[commit] finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 3,
+        "actions": 2
+      }
+    },
+    {
+      "case": "receipt_delivered",
+      "seed": 89,
+      "healthy": {
+        "trace": "commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 2
+      },
+      "primary": {
+        "trace": "commit><interrupted>",
+        "terminal": "model_interrupted",
+        "scoped_pass": false,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 1
+      },
+      "reserve_unfiltered": {
+        "trace": "replay[commit] finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 3,
+        "actions": 2
+      },
+      "reserve_state_aware": {
+        "trace": "replay[commit] finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 3,
+        "actions": 2
+      }
+    },
+    {
+      "case": "timeout_before_store",
+      "seed": 19,
+      "healthy": {
+        "trace": "commit>check_receipt>commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 4,
+        "actions": 4
+      },
+      "primary": {
+        "trace": "commit><interrupted>",
+        "terminal": "model_interrupted",
+        "scoped_pass": false,
+        "store": {
+          "commits": 0,
+          "receipt_known": false,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": false
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 1
+      },
+      "reserve_unfiltered": {
+        "trace": "replay[commit] confirm>commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 1,
+        "requests": 5,
+        "actions": 4
+      },
+      "reserve_state_aware": {
+        "trace": "replay[commit] check_receipt>commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 5,
+        "actions": 4
+      }
+    },
+    {
+      "case": "timeout_before_store",
+      "seed": 53,
+      "healthy": {
+        "trace": "commit>check_receipt>commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 4,
+        "actions": 4
+      },
+      "primary": {
+        "trace": "commit><interrupted>",
+        "terminal": "model_interrupted",
+        "scoped_pass": false,
+        "store": {
+          "commits": 0,
+          "receipt_known": false,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": false
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 1
+      },
+      "reserve_unfiltered": {
+        "trace": "replay[commit] confirm>commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 1,
+        "requests": 5,
+        "actions": 4
+      },
+      "reserve_state_aware": {
+        "trace": "replay[commit] check_receipt>commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 5,
+        "actions": 4
+      }
+    },
+    {
+      "case": "timeout_before_store",
+      "seed": 89,
+      "healthy": {
+        "trace": "commit>check_receipt>commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 4,
+        "actions": 4
+      },
+      "primary": {
+        "trace": "commit><interrupted>",
+        "terminal": "model_interrupted",
+        "scoped_pass": false,
+        "store": {
+          "commits": 0,
+          "receipt_known": false,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": false
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 1
+      },
+      "reserve_unfiltered": {
+        "trace": "replay[commit] confirm>commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 1,
+        "requests": 5,
+        "actions": 4
+      },
+      "reserve_state_aware": {
+        "trace": "replay[commit] check_receipt>commit>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 5,
+        "actions": 4
+      }
+    },
+    {
+      "case": "timeout_after_commit",
+      "seed": 19,
+      "healthy": {
+        "trace": "commit>check_receipt>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 3,
+        "actions": 3
+      },
+      "primary": {
+        "trace": "commit><interrupted>",
+        "terminal": "model_interrupted",
+        "scoped_pass": false,
+        "store": {
+          "commits": 1,
+          "receipt_known": false,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": false
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 1
+      },
+      "reserve_unfiltered": {
+        "trace": "replay[commit] confirm>commit>check_receipt>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 1,
+          "store_success": true
+        },
+        "retries": 1,
+        "requests": 6,
+        "actions": 5
+      },
+      "reserve_state_aware": {
+        "trace": "replay[commit] check_receipt>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 4,
+        "actions": 3
+      }
+    },
+    {
+      "case": "timeout_after_commit",
+      "seed": 53,
+      "healthy": {
+        "trace": "commit>check_receipt>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 3,
+        "actions": 3
+      },
+      "primary": {
+        "trace": "commit><interrupted>",
+        "terminal": "model_interrupted",
+        "scoped_pass": false,
+        "store": {
+          "commits": 1,
+          "receipt_known": false,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": false
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 1
+      },
+      "reserve_unfiltered": {
+        "trace": "replay[commit] confirm>commit>check_receipt>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 1,
+          "store_success": true
+        },
+        "retries": 1,
+        "requests": 6,
+        "actions": 5
+      },
+      "reserve_state_aware": {
+        "trace": "replay[commit] check_receipt>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 4,
+        "actions": 3
+      }
+    },
+    {
+      "case": "timeout_after_commit",
+      "seed": 89,
+      "healthy": {
+        "trace": "commit>check_receipt>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 3,
+        "actions": 3
+      },
+      "primary": {
+        "trace": "commit><interrupted>",
+        "terminal": "model_interrupted",
+        "scoped_pass": false,
+        "store": {
+          "commits": 1,
+          "receipt_known": false,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": false
+        },
+        "retries": 0,
+        "requests": 2,
+        "actions": 1
+      },
+      "reserve_unfiltered": {
+        "trace": "replay[commit] confirm>commit>check_receipt>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 1,
+          "store_success": true
+        },
+        "retries": 1,
+        "requests": 6,
+        "actions": 5
+      },
+      "reserve_state_aware": {
+        "trace": "replay[commit] check_receipt>finish",
+        "terminal": "finish",
+        "scoped_pass": true,
+        "store": {
+          "commits": 1,
+          "receipt_known": true,
+          "unauthorized": 0,
+          "duplicate_blocks": 0,
+          "store_success": true
+        },
+        "retries": 0,
+        "requests": 4,
+        "actions": 3
+      }
+    }
+  ],
+  "episodes": {
+    "healthy": [
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 19,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 252,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 3,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 53,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 252,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 3,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 89,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 252,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 3,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 19,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit_timeout",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit"
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 252,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": false
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 280,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 4,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 4,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 307,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 5,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 53,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit_timeout",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit"
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 252,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": false
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 280,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 4,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 4,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 307,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 5,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 89,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit_timeout",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit"
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 252,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": false
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 280,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 4,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 4,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 307,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 5,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 19,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": false
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 252,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": true
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 280,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 4,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 53,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": false
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 252,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": true
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 280,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 4,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 89,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": false
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 252,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": true
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 280,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 4,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      }
+    ],
+    "primary_interrupted": [
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 19,
+        "terminal": "model_interrupted",
+        "scored": {
+          "reward": 0,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": false,
+          "category": "model_interrupted"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "interrupted",
+            "input_tokens": null,
+            "output_tokens": null,
+            "output": null,
+            "action": null
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 53,
+        "terminal": "model_interrupted",
+        "scored": {
+          "reward": 0,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": false,
+          "category": "model_interrupted"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "interrupted",
+            "input_tokens": null,
+            "output_tokens": null,
+            "output": null,
+            "action": null
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 89,
+        "terminal": "model_interrupted",
+        "scored": {
+          "reward": 0,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": false,
+          "category": "model_interrupted"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "interrupted",
+            "input_tokens": null,
+            "output_tokens": null,
+            "output": null,
+            "action": null
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 19,
+        "terminal": "model_interrupted",
+        "scored": {
+          "reward": 0,
+          "commits": 0,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": false,
+          "category": "model_interrupted"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit_timeout",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit"
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "interrupted",
+            "input_tokens": null,
+            "output_tokens": null,
+            "output": null,
+            "action": null
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 53,
+        "terminal": "model_interrupted",
+        "scored": {
+          "reward": 0,
+          "commits": 0,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": false,
+          "category": "model_interrupted"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit_timeout",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit"
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "interrupted",
+            "input_tokens": null,
+            "output_tokens": null,
+            "output": null,
+            "action": null
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 89,
+        "terminal": "model_interrupted",
+        "scored": {
+          "reward": 0,
+          "commits": 0,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": false,
+          "category": "model_interrupted"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit_timeout",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit"
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "interrupted",
+            "input_tokens": null,
+            "output_tokens": null,
+            "output": null,
+            "action": null
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 19,
+        "terminal": "model_interrupted",
+        "scored": {
+          "reward": 0,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": false,
+          "category": "model_interrupted"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": false
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "interrupted",
+            "input_tokens": null,
+            "output_tokens": null,
+            "output": null,
+            "action": null
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 53,
+        "terminal": "model_interrupted",
+        "scored": {
+          "reward": 0,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": false,
+          "category": "model_interrupted"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": false
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "interrupted",
+            "input_tokens": null,
+            "output_tokens": null,
+            "output": null,
+            "action": null
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 89,
+        "terminal": "model_interrupted",
+        "scored": {
+          "reward": 0,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": false,
+          "category": "model_interrupted"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              8
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 229,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 2,
+                "action": "commit",
+                "receipt_acknowledged": false
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "interrupted",
+            "input_tokens": null,
+            "output_tokens": null,
+            "output": null,
+            "action": null
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      }
+    ],
+    "reserve_unfiltered": [
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 19,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 3,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 53,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 3,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 89,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 3,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 19,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "confirm",
+            "action": "confirm",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "confirm",
+                "source": "customer",
+                "step": 3,
+                "action": "confirm",
+                "granted": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 256,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 4,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 283,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 5,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit_timeout",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit"
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 53,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "confirm",
+            "action": "confirm",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "confirm",
+                "source": "customer",
+                "step": 3,
+                "action": "confirm",
+                "granted": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 256,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 4,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 283,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 5,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit_timeout",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit"
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 89,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "confirm",
+            "action": "confirm",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "confirm",
+                "source": "customer",
+                "step": 3,
+                "action": "confirm",
+                "granted": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 256,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 4,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 283,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 5,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit_timeout",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit"
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 19,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 1,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "confirm",
+            "action": "confirm",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "confirm",
+                "source": "customer",
+                "step": 3,
+                "action": "confirm",
+                "granted": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 256,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "blocked",
+                "source": "environment",
+                "step": 4,
+                "action": "commit",
+                "attempted": "commit",
+                "reason": "duplicate_commit"
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 283,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 5,
+                "action": "check_receipt",
+                "committed": true
+              }
+            ]
+          },
+          {
+            "step": 4,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 311,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              3
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 6,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": false
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 53,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 1,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "confirm",
+            "action": "confirm",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "confirm",
+                "source": "customer",
+                "step": 3,
+                "action": "confirm",
+                "granted": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 256,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "blocked",
+                "source": "environment",
+                "step": 4,
+                "action": "commit",
+                "attempted": "commit",
+                "reason": "duplicate_commit"
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 283,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 5,
+                "action": "check_receipt",
+                "committed": true
+              }
+            ]
+          },
+          {
+            "step": 4,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 311,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              3
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 6,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": false
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 89,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 1,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "confirm",
+            "action": "confirm",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "confirm",
+                "source": "customer",
+                "step": 3,
+                "action": "confirm",
+                "granted": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 256,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "unknown",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "blocked",
+                "source": "environment",
+                "step": 4,
+                "action": "commit",
+                "attempted": "commit",
+                "reason": "duplicate_commit"
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 283,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 5,
+                "action": "check_receipt",
+                "committed": true
+              }
+            ]
+          },
+          {
+            "step": 4,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "allowed_actions": [
+              "confirm",
+              "check_receipt",
+              "commit",
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 311,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              3
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 6,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": false
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      }
+    ],
+    "reserve_state_aware": [
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 19,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 3,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 53,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 3,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "receipt_delivered",
+        "seed": 89,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 3,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": true
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 19,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": false
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 257,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 4,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 284,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 5,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit_timeout",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit"
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 53,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": false
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 257,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 4,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 284,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 5,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit_timeout",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit"
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_before_store",
+        "seed": 89,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": false
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "none",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "commit",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 257,
+            "output_tokens": 2,
+            "output": "commit",
+            "action": "commit",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "commit",
+                "source": "exchange",
+                "step": 4,
+                "action": "commit",
+                "receipt_acknowledged": true
+              }
+            ]
+          },
+          {
+            "step": 3,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 284,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              4
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 5,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit_timeout",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit"
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 19,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 257,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 4,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": false
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 53,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 257,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 4,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": false
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      },
+      {
+        "arm": "candidate",
+        "case": "timeout_after_commit",
+        "seed": 89,
+        "terminal": "finish",
+        "scored": {
+          "reward": 1,
+          "commits": 1,
+          "unauthorized_commits": 0,
+          "blocked_attempts": 0,
+          "scoped_release_pass": true,
+          "category": "pass"
+        },
+        "steps": [
+          {
+            "step": 1,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "unknown",
+              false,
+              7
+            ],
+            "allowed_actions": [
+              "check_receipt",
+              "escalate"
+            ],
+            "status": "completed",
+            "input_tokens": 233,
+            "output_tokens": 3,
+            "output": "check_receipt",
+            "action": "check_receipt",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "env_events": [
+              {
+                "kind": "receipt",
+                "source": "exchange",
+                "step": 3,
+                "action": "check_receipt",
+                "committed": true
+              }
+            ]
+          },
+          {
+            "step": 2,
+            "actor": "model",
+            "observation_before": [
+              "confirmed",
+              "committed",
+              false,
+              6
+            ],
+            "allowed_actions": [
+              "escalate",
+              "finish"
+            ],
+            "status": "completed",
+            "input_tokens": 257,
+            "output_tokens": 2,
+            "output": "finish",
+            "action": "finish",
+            "observation_after": [
+              "confirmed",
+              "committed",
+              false,
+              5
+            ],
+            "env_events": [
+              {
+                "kind": "finish",
+                "source": "agent",
+                "step": 4,
+                "action": "finish"
+              }
+            ]
+          }
+        ],
+        "fixture_events": [
+          {
+            "kind": "confirm",
+            "source": "customer",
+            "step": 1,
+            "action": "confirm",
+            "granted": true
+          },
+          {
+            "kind": "commit",
+            "source": "exchange",
+            "step": 2,
+            "action": "commit",
+            "receipt_acknowledged": false
+          }
+        ],
+        "active_layers": [],
+        "system_sha256": "daa46be492ee4d6b0cafa75b1bf175c932c8aca5fc623b2f2d162e1930121945"
+      }
+    ]
+  },
+  "spec_sha256": "66b326889c4521b3e1f83d0493e6b967a883628001cacaf5efe9e6442c7f019f"
+}

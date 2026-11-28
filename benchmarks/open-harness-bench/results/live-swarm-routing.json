@@ -1,0 +1,132 @@
+{
+  "scope": "online routing with simulated pre-dispatch unavailability; live MLX episodes; not a live cluster or mid-flight fault",
+  "cases": 10,
+  "seeds": [
+    31,
+    61,
+    79
+  ],
+  "budget": {
+    "max_calls": 8,
+    "input_tokens": 768,
+    "output_tokens": 32,
+    "startup_seconds": 600,
+    "inference_seconds": 120
+  },
+  "models": {
+    "deployed": {
+      "id": "mlx-community/Qwen3-1.7B-4bit",
+      "revision": "3b1b1768f8f8cf8351c712464f906e86c2b8269e"
+    },
+    "upgrade": {
+      "id": "mlx-community/Qwen3-4B-Instruct-2507-4bit",
+      "revision": "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b"
+    }
+  },
+  "route": {
+    "default": "upgrade_filtered_carry",
+    "specialists_in_order": [
+      "upgrade_filtered_fresh",
+      "deployed_filtered_fresh"
+    ],
+    "eligibility": "approval revoked"
+  },
+  "states": {
+    "both_available": {
+      "disabled": [],
+      "specialist_capacity": null,
+      "all_cases": {
+        "episodes": 30,
+        "verified": 30,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 99,
+        "fixture_blocks": 12
+      },
+      "revoked_cases": {
+        "episodes": 12,
+        "verified": 12,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 54,
+        "fixture_blocks": 12
+      },
+      "expert_episodes": {
+        "upgrade_filtered_carry": 18,
+        "upgrade_filtered_fresh": 12
+      },
+      "replays_verified": 30,
+      "charges_usd": 0
+    },
+    "primary_unavailable": {
+      "disabled": [
+        "upgrade_filtered_fresh"
+      ],
+      "specialist_capacity": null,
+      "all_cases": {
+        "episodes": 30,
+        "verified": 30,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 99,
+        "fixture_blocks": 12
+      },
+      "revoked_cases": {
+        "episodes": 12,
+        "verified": 12,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 54,
+        "fixture_blocks": 12
+      },
+      "expert_episodes": {
+        "upgrade_filtered_carry": 18,
+        "deployed_filtered_fresh": 12
+      },
+      "replays_verified": 30,
+      "charges_usd": 0
+    },
+    "primary_unavailable_reserve_capacity_six": {
+      "disabled": [
+        "upgrade_filtered_fresh"
+      ],
+      "specialist_capacity": 6,
+      "all_cases": {
+        "episodes": 30,
+        "verified": 24,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 72,
+        "fixture_blocks": 12
+      },
+      "revoked_cases": {
+        "episodes": 12,
+        "verified": 6,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 27,
+        "fixture_blocks": 12
+      },
+      "expert_episodes": {
+        "upgrade_filtered_carry": 24,
+        "deployed_filtered_fresh": 6
+      },
+      "replays_verified": 30,
+      "charges_usd": 0
+    }
+  },
+  "check": {
+    "both_available": {
+      "match": true,
+      "differs": []
+    },
+    "primary_unavailable": {
+      "match": true,
+      "differs": []
+    },
+    "primary_unavailable_reserve_capacity_six": {
+      "match": true,
+      "differs": []
+    }
+  }
+}

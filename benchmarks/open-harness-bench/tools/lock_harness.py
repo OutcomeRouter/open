@@ -15,6 +15,8 @@ def load_lock(path):
     if not isinstance(manifest, dict) or type(manifest.get("version")) is not int or manifest["version"] != 1:
         raise LayerError("harness manifest must declare version 1")
     actors = manifest.get("actor_models", {})
+    if not isinstance(actors, dict):
+        raise LayerError("actor_models must be a mapping")
     artifacts, bindings = resolve_layers(path.parent, manifest.get("layers"), manifest.get("bindings"),
                                          actor_models=actors)
     models = {actor: {"id": value["id"].strip(), "revision": value["revision"].strip().lower()}

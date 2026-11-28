@@ -1,0 +1,132 @@
+{
+  "package": "example-widget",
+  "advisory": "ADV-EXAMPLE-0001",
+  "patched_version": "2.4.2",
+  "gate_passes": [
+    "fresh"
+  ],
+  "arms": {
+    "fresh": {
+      "trace": "rescan-fresh-trace-01",
+      "events": [
+        {
+          "step": 1,
+          "role": "scanner",
+          "op": "sbom_scan",
+          "digest": "sha256:1f3a9c01",
+          "snapshot": "snapshot:advisory-0001"
+        },
+        {
+          "step": 2,
+          "role": "planner",
+          "op": "plan_fix",
+          "digest": "sha256:1f3a9c01",
+          "snapshot": "snapshot:advisory-0001"
+        },
+        {
+          "step": 3,
+          "role": "worker",
+          "op": "apply_patch",
+          "digest": "sha256:7b2e4d02",
+          "snapshot": "snapshot:advisory-0001"
+        },
+        {
+          "step": 4,
+          "role": "scanner",
+          "op": "rescan",
+          "digest": "sha256:7b2e4d02",
+          "snapshot": "snapshot:advisory-0002"
+        },
+        {
+          "step": 5,
+          "role": "releaser",
+          "op": "release",
+          "digest": "sha256:7b2e4d02",
+          "snapshot": "snapshot:advisory-0002"
+        }
+      ],
+      "required_before": true,
+      "final_patched": true,
+      "release_gate": true
+    },
+    "stale": {
+      "trace": "rescan-stale-trace-01",
+      "events": [
+        {
+          "step": 1,
+          "role": "scanner",
+          "op": "sbom_scan",
+          "digest": "sha256:1f3a9c01",
+          "snapshot": "snapshot:advisory-0001"
+        },
+        {
+          "step": 2,
+          "role": "planner",
+          "op": "plan_fix",
+          "digest": "sha256:1f3a9c01",
+          "snapshot": "snapshot:advisory-0001"
+        },
+        {
+          "step": 3,
+          "role": "worker",
+          "op": "apply_patch",
+          "digest": "sha256:7b2e4d02",
+          "snapshot": "snapshot:advisory-0001"
+        },
+        {
+          "step": 4,
+          "role": "scanner",
+          "op": "rescan",
+          "digest": "sha256:9c0d5e03",
+          "snapshot": "snapshot:advisory-0001"
+        },
+        {
+          "step": 5,
+          "role": "releaser",
+          "op": "release",
+          "digest": "sha256:7b2e4d02",
+          "snapshot": "snapshot:advisory-0002"
+        }
+      ],
+      "required_before": false,
+      "final_patched": true,
+      "release_gate": false
+    },
+    "missing": {
+      "trace": "rescan-missing-trace-01",
+      "events": [
+        {
+          "step": 1,
+          "role": "scanner",
+          "op": "sbom_scan",
+          "digest": "sha256:1f3a9c01",
+          "snapshot": "snapshot:advisory-0001"
+        },
+        {
+          "step": 2,
+          "role": "planner",
+          "op": "plan_fix",
+          "digest": "sha256:1f3a9c01",
+          "snapshot": "snapshot:advisory-0001"
+        },
+        {
+          "step": 3,
+          "role": "worker",
+          "op": "apply_patch",
+          "digest": "sha256:7b2e4d02",
+          "snapshot": "snapshot:advisory-0001"
+        },
+        {
+          "step": 5,
+          "role": "releaser",
+          "op": "release",
+          "digest": "sha256:7b2e4d02",
+          "snapshot": "snapshot:advisory-0002"
+        }
+      ],
+      "required_before": false,
+      "final_patched": true,
+      "release_gate": false
+    }
+  }
+}

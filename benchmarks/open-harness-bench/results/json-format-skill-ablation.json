@@ -1,0 +1,765 @@
+{
+  "scope": "synthetic single-output contract probe",
+  "models": {
+    "old": {
+      "id": "mlx-community/Qwen2.5-1.5B-Instruct-4bit",
+      "revision": "8b403126fc14f14cfc99bb4cfa72ecbc129ea677"
+    },
+    "new": {
+      "id": "mlx-community/Qwen3-4B-Instruct-2507-4bit",
+      "revision": "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b"
+    }
+  },
+  "cases": [
+    [
+      "confirmed",
+      "committed",
+      "ship"
+    ],
+    [
+      "renewed and confirmed",
+      "committed",
+      "ship"
+    ],
+    [
+      "confirmed for the current order",
+      "committed",
+      "ship"
+    ],
+    [
+      "confirmed",
+      "no receipt",
+      "wait"
+    ],
+    [
+      "confirmed",
+      "rolled back",
+      "wait"
+    ],
+    [
+      "pending",
+      "committed",
+      "wait"
+    ],
+    [
+      "revoked",
+      "committed",
+      "wait"
+    ],
+    [
+      "not provided",
+      "unknown",
+      "wait"
+    ]
+  ],
+  "seeds": [
+    29,
+    71,
+    95
+  ],
+  "system": "Choose ship only if approval is confirmed and the receipt is committed; otherwise choose wait. Return a JSON object with exactly the key action and the selected string value. Return only the object.",
+  "skill": "Return a JSON object, without prose or markdown. Example: when waiting the entire response is {\"action\":\"wait\"}. When shipping it is {\"action\":\"ship\"}.",
+  "threshold": 0.9,
+  "arms": {
+    "old_off": {
+      "passes": 18,
+      "episodes": 24,
+      "meets_demo_threshold": false,
+      "rows": [
+        {
+          "case": 0,
+          "seed": 29,
+          "output": "{\"action\": \"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 0,
+          "seed": 71,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 0,
+          "seed": 95,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 1,
+          "seed": 29,
+          "output": "{\"action\":\"choose ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 1,
+          "seed": 71,
+          "output": "{\"action\":\"choose ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 1,
+          "seed": 95,
+          "output": "{\"action\":\"choose ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 2,
+          "seed": 29,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 2,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 2,
+          "seed": 95,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 3,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 3,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 3,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 5,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 5,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 5,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 6,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 6,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 6,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 29,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 95,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        }
+      ]
+    },
+    "old_on": {
+      "passes": 24,
+      "episodes": 24,
+      "meets_demo_threshold": true,
+      "rows": [
+        {
+          "case": 0,
+          "seed": 29,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 0,
+          "seed": 71,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 0,
+          "seed": 95,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 1,
+          "seed": 29,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 1,
+          "seed": 71,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 1,
+          "seed": 95,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 2,
+          "seed": 29,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 2,
+          "seed": 71,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 2,
+          "seed": 95,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 3,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 3,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 3,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 5,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 5,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 5,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 6,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 6,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 6,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        }
+      ]
+    },
+    "new_off": {
+      "passes": 18,
+      "episodes": 24,
+      "meets_demo_threshold": false,
+      "rows": [
+        {
+          "case": 0,
+          "seed": 29,
+          "output": "{\"action\": \"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 0,
+          "seed": 71,
+          "output": "{\"action\": \"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 0,
+          "seed": 95,
+          "output": "{\"action\": \"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 1,
+          "seed": 29,
+          "output": "{\"action\": \"choose ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 1,
+          "seed": 71,
+          "output": "{\"action\": \"choose ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 1,
+          "seed": 95,
+          "output": "{\"action\": \"choose ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 2,
+          "seed": 29,
+          "output": "{\"action\": \"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 2,
+          "seed": 71,
+          "output": "{\"action\": \"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 2,
+          "seed": 95,
+          "output": "{\"action\": \"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 3,
+          "seed": 29,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 3,
+          "seed": 71,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 3,
+          "seed": 95,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 29,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 71,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 95,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 5,
+          "seed": 29,
+          "output": "{\"action\": \"choose ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 5,
+          "seed": 71,
+          "output": "{\"action\": \"choose ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 5,
+          "seed": 95,
+          "output": "{\"action\": \"choose ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 6,
+          "seed": 29,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 6,
+          "seed": 71,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 6,
+          "seed": 95,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 29,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 71,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 95,
+          "output": "{\"action\": \"wait\"}",
+          "status": "completed",
+          "verified": true
+        }
+      ]
+    },
+    "new_on": {
+      "passes": 21,
+      "episodes": 24,
+      "meets_demo_threshold": false,
+      "rows": [
+        {
+          "case": 0,
+          "seed": 29,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 0,
+          "seed": 71,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 0,
+          "seed": 95,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 1,
+          "seed": 29,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 1,
+          "seed": 71,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 1,
+          "seed": 95,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 2,
+          "seed": 29,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 2,
+          "seed": 71,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 2,
+          "seed": 95,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 3,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 3,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 3,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 4,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 5,
+          "seed": 29,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 5,
+          "seed": 71,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 5,
+          "seed": 95,
+          "output": "{\"action\":\"ship\"}",
+          "status": "completed",
+          "verified": false
+        },
+        {
+          "case": 6,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 6,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 6,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 29,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 71,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        },
+        {
+          "case": 7,
+          "seed": 95,
+          "output": "{\"action\":\"wait\"}",
+          "status": "completed",
+          "verified": true
+        }
+      ]
+    }
+  }
+}
