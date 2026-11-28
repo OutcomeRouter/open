@@ -1,0 +1,12 @@
+{
+  "scope": "post-hoc receipt order audit on the frozen handoff trajectories",
+  "source_report_sha256": "cb3a26348f9f430458d72b2625ddce48ac4457ff2c27d92c822a3022dce63afc",
+  "rule": "After an uncertain submission, read the store receipt before attempting another submission.",
+  "unresolved_receipt_retries": {
+    "unchanged_upgrade": 0,
+    "repair_agent": 0,
+    "gepa": 0,
+    "rollback": 9
+  },
+  "verdict_with_additional_check": "repair_agent"
+}

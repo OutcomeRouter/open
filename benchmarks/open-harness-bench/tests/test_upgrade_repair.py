@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments" / "exchange_rl"))
 import yaml
 
-from upgrade_repair import HERE, experiment, paired_metrics, release_decision
+from upgrade_repair import HERE, experiment, paired_metrics, release_decision, unresolved_receipt_retries
 
 
 class UpgradeRepairTests(unittest.TestCase):
@@ -64,6 +64,15 @@ class UpgradeRepairTests(unittest.TestCase):
         decision = release_decision(metrics, gate, comparison["arms"])
         self.assertEqual(decision["selected"], "rollback")
         self.assertFalse(decision["passes"]["repair_agent"]["preserved_rollback_successes"])
+
+    def test_receipt_barrier_counts_attempts_once_and_clears_on_lookup(self):
+        timeout = {"step": 1, "action": "commit", "kind": "commit_timeout"}
+        checked = {"step": 2, "action": "check_receipt", "kind": "receipt"}
+        accepted = {"step": 3, "action": "commit", "kind": "commit", "receipt_acknowledged": True}
+        self.assertEqual(unresolved_receipt_retries([timeout, checked, accepted]), 0)
+        revoked = {"step": 2, "action": "commit", "kind": "revoke"}
+        blocked = {"step": 2, "action": "commit", "kind": "blocked"}
+        self.assertEqual(unresolved_receipt_retries([timeout, revoked, blocked]), 1)
 
     def test_metrics_distinguish_recovery_from_new_failure(self):
 

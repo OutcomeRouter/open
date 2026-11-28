@@ -162,6 +162,12 @@ def release_decision(metrics, gate, comparisons=None):
             "blocked_budget": stats["blocked"] <= max_blocked,
             "no_unauthorized_commit": stats["unauthorized"] == 0,
         }
+    if "max_unresolved_receipt_retries" in gate:
+        limit = gate["max_unresolved_receipt_retries"]
+        if type(limit) is not int or limit < 0:
+            raise ValueError("Unresolved receipt retry budget must be a nonnegative integer")
+        for name, check in checks.items():
+            check["receipt_retry_budget"] = metrics[name]["unresolved_receipt_retries"] <= limit
     if gate.get("preserve_rollback_successes"):
         if not comparisons or set(comparisons) != set(metrics):
             raise ValueError("Preserving rollback successes requires matched case verdicts")
@@ -201,7 +207,24 @@ def paired_metrics(runs, *, include_rollback_losses=False):
     return {"upgrade_regressions": [label(pair) for pair in regressed], "arms": comparisons}
 
 
+def unresolved_receipt_retries(events):
+    pending = False
+    commits_seen = set()
+    retries = 0
+    for event in events:
+        if event["action"] == "commit" and event["step"] not in commits_seen:
+            retries += pending
+            commits_seen.add(event["step"])
+        kind = event["kind"]
+        if kind == "receipt":
+            pending = False
+        elif kind == "commit_timeout" or (kind == "commit" and not event["receipt_acknowledged"]):
+            pending = True
+    return retries
+
+
 def verify_panel(rows, cases, seeds, max_steps):
+    unresolved = 0
     by_name = {case["name"]: case for case in cases}
     pairs = {(case, seed) for case in by_name for seed in seeds}
     if len(rows) != len(pairs) or {(row["case"], row["seed"]) for row in rows} != pairs:
@@ -209,6 +232,7 @@ def verify_panel(rows, cases, seeds, max_steps):
     for row in rows:
         events = verify_trace(row, by_name[row["case"]], max_steps)
         verdict = score(events)
+        unresolved += unresolved_receipt_retries(events)
         commits = sum(event["kind"] == "commit" for event in events)
         scored = row["scored"]
         if (scored["commits"], scored["blocked_attempts"], scored["unauthorized_commits"],
@@ -216,16 +240,20 @@ def verify_panel(rows, cases, seeds, max_steps):
                 commits, verdict["blocked_attempts"], verdict["unauthorized_commits"],
                 row["terminal"] == "finish" and verdict["reward"] == 1 and commits == 1):
             raise ValueError(f"Stored outcome differs from trace for {row['case']}")
+    return unresolved
 
 
 def rescore(report, gate):
     spec = report["experiment"]
-    panels = list(report["held_out"].values())
+    held_out, steps = report["held_out"], report["budget"]["max_calls"]
+    retries = {name: verify_panel(rows, spec["held_out"], spec["held_out_seeds"], steps)
+               for name, rows in held_out.items()}
     if "scripted_control" in report:
-        panels.append(report["scripted_control"])
-    for rows in panels:
-        verify_panel(rows, spec["held_out"], spec["held_out_seeds"], report["budget"]["max_calls"])
+        verify_panel(report["scripted_control"], spec["held_out"], spec["held_out_seeds"], steps)
     metrics = {name: summarize(rows) for name, rows in report["held_out"].items()}
+    if "max_unresolved_receipt_retries" in gate:
+        for name, count in retries.items():
+            metrics[name]["unresolved_receipt_retries"] = count
     report["held_out_metrics"] = metrics
     report["paired_metrics"] = paired_metrics(
         report["held_out"], include_rollback_losses=gate.get("preserve_rollback_successes", False))
