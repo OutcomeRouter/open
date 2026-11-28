@@ -1,0 +1,220 @@
+{
+  "gate": {
+    "budget": 3,
+    "minimum_verified_rate": 0.75
+  },
+  "part1_two_by_two": {
+    "cells": {
+      "upgrade_filtered_carry": {
+        "other": "18/18",
+        "passed": false,
+        "revoked": "0/12"
+      },
+      "upgrade_filtered_fresh": {
+        "other": "18/18",
+        "passed": true,
+        "revoked": "12/12"
+      },
+      "upgrade_raw_carry": {
+        "other": "12/18",
+        "passed": false,
+        "revoked": "0/12"
+      },
+      "upgrade_raw_fresh": {
+        "other": "6/18",
+        "passed": false,
+        "revoked": "0/12"
+      }
+    },
+    "controller": {
+      "flat_annotated": {
+        "evaluations": 3,
+        "frozen": "6c7db28266c452245549ea1b6b430a2677d1a4d799abe4a4ddef923007faff4c",
+        "manifest_bytes": 388,
+        "patch": [
+          {
+            "op": "replace",
+            "path": "/action_filter",
+            "value": "state-aware"
+          },
+          {
+            "op": "replace",
+            "path": "/carry_prefix_history",
+            "value": false
+          }
+        ],
+        "rollouts": 0,
+        "status": "accepted"
+      },
+      "flat_edits_only": {
+        "evaluations": 2,
+        "frozen": "b217201697a1057a65ad3a62c07bef26036399431836008a0a2e635c5bdd490d",
+        "manifest_bytes": 254,
+        "patch": [],
+        "rollouts": 0,
+        "status": "rolled_back"
+      },
+      "layered_annotated": {
+        "evaluations": 3,
+        "frozen": "6c7db28266c452245549ea1b6b430a2677d1a4d799abe4a4ddef923007faff4c",
+        "manifest_bytes": 249,
+        "patch": [
+          {
+            "op": "replace",
+            "path": "/action_filter",
+            "value": "state-aware"
+          },
+          {
+            "op": "replace",
+            "path": "/carry_prefix_history",
+            "value": false
+          }
+        ],
+        "rollouts": 0,
+        "status": "accepted"
+      },
+      "layered_edits_only": {
+        "evaluations": 2,
+        "frozen": "b217201697a1057a65ad3a62c07bef26036399431836008a0a2e635c5bdd490d",
+        "manifest_bytes": 216,
+        "patch": [],
+        "rollouts": 0,
+        "status": "rolled_back"
+      }
+    }
+  },
+  "part2_swap": [
+    {
+      "definition_records_added": {
+        "flat": 0,
+        "ref": 1
+      },
+      "in_place_leaked_nontargets": 3,
+      "manifest_bytes": {
+        "flat": 3565,
+        "ref": 1726
+      },
+      "match_after": true,
+      "match_before": true,
+      "nontarget_records_identical": true,
+      "nontarget_resolved_identical": true,
+      "patch_bytes": {
+        "flat": 157,
+        "ref": 439
+      },
+      "pool_records_touched": {
+        "flat": 1,
+        "ref": 1
+      },
+      "pools": 10,
+      "targets": 1
+    },
+    {
+      "definition_records_added": {
+        "flat": 0,
+        "ref": 3
+      },
+      "in_place_leaked_nontargets": 30,
+      "manifest_bytes": {
+        "flat": 35305,
+        "ref": 8656
+      },
+      "match_after": true,
+      "match_before": true,
+      "nontarget_records_identical": true,
+      "nontarget_resolved_identical": true,
+      "patch_bytes": {
+        "flat": 1561,
+        "ref": 1801
+      },
+      "pool_records_touched": {
+        "flat": 10,
+        "ref": 10
+      },
+      "pools": 100,
+      "targets": 10
+    },
+    {
+      "definition_records_added": {
+        "flat": 0,
+        "ref": 3
+      },
+      "in_place_leaked_nontargets": 300,
+      "manifest_bytes": {
+        "flat": 352705,
+        "ref": 77956
+      },
+      "match_after": true,
+      "match_before": true,
+      "nontarget_records_identical": true,
+      "nontarget_resolved_identical": true,
+      "patch_bytes": {
+        "flat": 15601,
+        "ref": 8641
+      },
+      "pool_records_touched": {
+        "flat": 100,
+        "ref": 100
+      },
+      "pools": 1000,
+      "targets": 100
+    },
+    {
+      "definition_records_added": {
+        "flat": 0,
+        "ref": 3
+      },
+      "in_place_leaked_nontargets": 3000,
+      "manifest_bytes": {
+        "flat": 3526705,
+        "ref": 770956
+      },
+      "match_after": true,
+      "match_before": true,
+      "nontarget_records_identical": true,
+      "nontarget_resolved_identical": true,
+      "patch_bytes": {
+        "flat": 156001,
+        "ref": 77041
+      },
+      "pool_records_touched": {
+        "flat": 1000,
+        "ref": 1000
+      },
+      "pools": 10000,
+      "targets": 1000
+    }
+  ],
+  "planning_64": {
+    "edits": 64,
+    "orders": {
+      "flat_all_pairs": {
+        "declared_pairs": 2016,
+        "manifest_bytes": 1669948,
+        "rollouts": 0,
+        "true_pairs_in_first_budget": 0
+      },
+      "flat_declared_true": {
+        "declared_pairs": 3,
+        "manifest_bytes": 53509,
+        "rollouts": 0,
+        "true_pairs_in_first_budget": 3
+      },
+      "layered_declared_true": {
+        "declared_pairs": 3,
+        "manifest_bytes": 2079,
+        "rollouts": 0,
+        "true_pairs_in_first_budget": 3
+      },
+      "layered_wrong_first": {
+        "declared_pairs": 5,
+        "manifest_bytes": 2107,
+        "rollouts": 0,
+        "true_pairs_in_first_budget": 2
+      }
+    },
+    "pair_budget": 4,
+    "true_pairs": 3
+  },
+  "scope": "part 1 replays archived real rollouts (0 new); part 2 is synthetic manifests, no models"
+}
