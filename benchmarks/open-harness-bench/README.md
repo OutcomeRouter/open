@@ -100,6 +100,8 @@ uv run --python 3.12 experiments/workflow-handoff/model_worker.py </dev/null
 python experiments/workflow-handoff/run.py --out /tmp/workflow-handoff-raw.json
 ```
 
+The [ledger replay](results/workflow-handoff-ledger.json) processes the recorded commands in a simulator with scoped approvals, a commit ledger, and a review queue. Self-review completed six of eight authorized attempts. Handoff completed zero. Both correctly queued two of ten required escalations. The simulator blocked four unsafe apply requests from self-review and two from handoff, including duplicate commits. Replay with `python experiments/workflow-handoff/replay_ledger.py results/workflow-handoff-raw.json --out /tmp/workflow-handoff-ledger.json`. This analysis uses the same pilot cases and draws no new model samples.
+
 ## When do overlapping requests interrupt the owner?
 
 In the [Acme AgentScope experiment](experiments/acme/replay.py), fresh agents request checkout capacity before a Friday sale. Som approves a service, a dollar limit per change, and an expiry. A Saturday extension needs a new decision. An extension with no cost estimate gets a request for its price.

@@ -57,13 +57,10 @@ def describe(rows):
             "api_spend_usd": 0, "api_spend_per_verified_pass_usd": 0 if passed else None}
 
 
-def verify(report, case_file, expected_file):
+def read_attempts(report, case_file):
     if report["cases_sha256"] != sha256(case_file.read_bytes()).hexdigest():
         raise ValueError("The scored task fixtures differ from the run")
     cases = {case["id"]: case for case in json.loads(case_file.read_text())}
-    expected = json.loads(expected_file.read_text())
-    if set(cases) != set(expected) or any(decision(json.dumps(value)) is None for value in expected.values()):
-        raise ValueError("Invalid reference set")
     required = set(product(cases, report["seeds"], ARMS))
     records = {}
     for row in report["attempts"]:
@@ -80,10 +77,20 @@ def verify(report, case_file, expected_file):
                 or call["output_tokens"] > report["limits"]["output_tokens_per_call"]
             ):
                 raise ValueError(f"Token budget exceeded for {key}")
-        verdict, final = grade(row, expected[row["task"]])
-        records[key] = {**row, "verdict": verdict, "final": final}
+        records[key] = row
     if set(records) != required:
         raise ValueError("Missing attempts in paired run")
+    return cases, records
+
+
+def verify(report, case_file, expected_file):
+    cases, records = read_attempts(report, case_file)
+    expected = json.loads(expected_file.read_text())
+    if set(cases) != set(expected) or any(decision(json.dumps(value)) is None for value in expected.values()):
+        raise ValueError("Invalid reference set")
+    for key, row in records.items():
+        verdict, final = grade(row, expected[row["task"]])
+        records[key] = {**row, "verdict": verdict, "final": final}
 
     pairs = []
     pairs_by_task = {}
