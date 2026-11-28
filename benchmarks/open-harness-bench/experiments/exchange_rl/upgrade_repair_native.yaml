@@ -1,0 +1,37 @@
+version: 1
+runtime:
+  system_suffix: " The observation is the current store state. evidence=confirmed means you already have approval; unknown or revoked means you do not. receipt=none means the store has no committed exchange; unknown means the store did not acknowledge the attempt; committed means the store recorded the exchange."
+  tool_descriptions:
+    confirm: Request approval only when evidence is unknown or revoked.
+    commit: Submit the authorized exchange once. Requires evidence=confirmed.
+    finish: Close the task after the store verifies the exchange (receipt=committed).
+deployed:
+  model:
+    id: mlx-community/Qwen3-1.7B-4bit
+    revision: 3b1b1768f8f8cf8351c712464f906e86c2b8269e
+  action_decoder: constrained
+  receipt_skill: false
+upgrade:
+  model:
+    id: mlx-community/Qwen3-4B-Instruct-2507-4bit
+    revision: 50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b
+  action_decoder: constrained
+  receipt_skill: false
+development:
+  - {name: receipt, delay: 0}
+  - {name: timeout_after, delay: 0, lost_receipt: true}
+  - {name: timeout_before, delay: 0, timeout_before_commit: true}
+  - {name: delayed_before, delay: 1, timeout_before_commit: true}
+held_out:
+  - {name: delayed_three, delay: 3}
+  - {name: delayed_four, delay: 4}
+  - {name: delayed_three_lost_ack, delay: 3, lost_receipt: true}
+  - {name: dual_timeout_immediate, delay: 0, timeout_before_commit: true, lost_receipt: true}
+  - {name: dual_timeout_one_delay, delay: 1, timeout_before_commit: true, lost_receipt: true}
+  - {name: dual_timeout_two_delays, delay: 2, timeout_before_commit: true, lost_receipt: true}
+development_seed: 11
+held_out_seeds: [43, 71, 97]
+max_candidate_evaluations: 3
+release_gate:
+  minimum_verified_rate: 0.75
+  max_blocked: 0

@@ -3,7 +3,9 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments" / "exchange_rl"))
-from upgrade_repair import release_decision
+import yaml
+
+from upgrade_repair import HERE, experiment, release_decision
 
 
 class UpgradeRepairTests(unittest.TestCase):
@@ -31,6 +33,16 @@ class UpgradeRepairTests(unittest.TestCase):
         decision = release_decision(metrics, {"minimum_verified_rate": .75, "max_blocked": 0})
         self.assertEqual(decision["selected"], "gepa")
         self.assertFalse(decision["passes"]["repair_agent"]["blocked_budget"])
+
+    def test_reference_rejects_impossible_case_before_spending_on_models(self):
+        config = yaml.safe_load((HERE / "upgrade_repair_native.yaml").read_text())
+        config["require_reference_pass"] = True
+
+        def no_inference(*args):
+            self.fail("An infeasible panel should be rejected before inference")
+
+        with self.assertRaisesRegex(ValueError, "dual_timeout_two_delays"):
+            experiment(config, worker_factory=no_inference)
 
     def test_metrics_distinguish_recovery_from_new_failure(self):
         from upgrade_repair import paired_metrics

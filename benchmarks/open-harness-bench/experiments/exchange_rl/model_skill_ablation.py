@@ -177,16 +177,34 @@ def decode_action(output, decoder):
     return None
 
 
+def admissible_actions(observation):
+    evidence, receipt, specialist, _ = observation
+    actions = ["escalate"]
+    if receipt == "unknown":
+        actions.append("check_receipt")
+    if evidence != "confirmed" and receipt == "none":
+        actions.append("confirm")
+    if evidence == "confirmed" and receipt == "none" and not specialist:
+        actions.append("commit")
+    if receipt == "committed":
+        actions.append("finish")
+    return tuple(action for action in ACTIONS if action in actions)
+
+
 def run_episode(worker, config, arm, case, seed):
     budget = config["budget"]
     env = Environment(build_scenario(case), max_steps=budget["max_calls"])
     observation, _ = env.reset(seed=seed)
     history, steps, terminal = [], [], None
     decoder = config.get("action_decoder", "bare")
-    generation_options = {"allowed_actions": ACTIONS} if decoder == "constrained" else {}
     while terminal is None:
         messages = build_messages(config, arm, history, observation)
-        record = {"step": len(steps) + 1, "actor": "model", "observation_before": list(observation)}
+        record = {"step": len(steps) + 1, "actor": getattr(worker, "actor", "model"), "observation_before": list(observation)}
+        generation_options = {}
+        if decoder == "constrained":
+            actions = admissible_actions(observation) if config.get("action_filter") == "state-aware" else ACTIONS
+            generation_options["allowed_actions"] = actions
+            record["allowed_actions"] = list(actions)
         reply = worker.generate(messages, seed + len(steps) * 1000003,
                                 budget["input_tokens"], budget["output_tokens"], **generation_options)
         record.update(status=reply["status"], input_tokens=reply.get("input_tokens"),

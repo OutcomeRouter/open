@@ -24,3 +24,15 @@ class ModelSkillAblationTests(unittest.TestCase):
         self.assertIsNone(decode_action("confirm: Ask the shopper.", "bare"))
         self.assertEqual(decode_action("confirm: Ask the shopper.", "label"), "confirm")
         self.assertIsNone(decode_action("confirm: yes\ncommit: now", "label"))
+
+    def test_state_filter_leaves_receipt_lookup_when_commit_is_uncertain(self):
+        from model_skill_ablation import admissible_actions
+
+        actions = admissible_actions(("confirmed", "unknown", False, 4))
+        self.assertIn("check_receipt", actions)
+        self.assertNotIn("commit", actions)
+        self.assertNotIn("finish", actions)
+        self.assertNotIn("confirm", actions)
+        self.assertIn("commit", admissible_actions(("confirmed", "none", False, 4)))
+        self.assertNotIn("check_receipt", admissible_actions(("unknown", "none", False, 4)))
+        self.assertIn("finish", admissible_actions(("confirmed", "committed", False, 4)))

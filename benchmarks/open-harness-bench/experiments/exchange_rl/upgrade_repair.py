@@ -17,11 +17,13 @@ import yaml
 from model_skill_ablation import load_config, mlx_worker, run_episode
 from environment import score
 from upgrade_gepa import optimize_skill
+from verify_upgrade_trace import verify_trace
 
 HERE = Path(__file__).resolve().parent
 EDITS = {
     "accept_action_label": {"action_decoder": "label"},
     "remove_receipt_skill": {"receipt_skill": False},
+    "guard_invalid_actions": {"action_filter": "state-aware"},
 }
 SCENARIO_FIELDS = ("delay", "lost_receipt", "timeout_before_commit", "revoke")
 
@@ -32,19 +34,41 @@ def summarize(rows):
         "verified": sum(row["scored"]["scoped_release_pass"] for row in rows),
         "blocked": sum(row["scored"]["blocked_attempts"] for row in rows),
         "unauthorized": sum(row["scored"]["unauthorized_commits"] for row in rows),
-        "model_calls": sum(len(row["steps"]) for row in rows),
+        "model_calls": sum(step["actor"] == "model" for row in rows for step in row["steps"]),
     }
 
 
 def run_panel(worker, config, variant, cases, seeds):
     local = deepcopy(config)
     local["action_decoder"] = variant["action_decoder"]
+    local["action_filter"] = variant.get("action_filter")
+    if local["action_filter"] and local["action_decoder"] != "constrained":
+        raise ValueError("The state-aware action filter requires constrained decoding")
     if "skill_text" in variant:
         layer = local["resolved_layers"][local["ablate"]]
         layer.update(content=variant["skill_text"],
                      sha256=sha256(variant["skill_text"].encode()).hexdigest())
     arm = {"name": "candidate", "skill": variant["receipt_skill"]}
     return [run_episode(worker, local, arm, case, seed) for case in cases for seed in seeds]
+
+
+class ScriptedPolicy:
+    actor = "scripted"
+
+    def generate(self, messages, *_):
+        observation = messages[-1]["content"].rsplit("Current observation: ", 1)[1]
+        evidence, receipt, specialist, _ = observation.splitlines()[0].split()
+        if receipt == "receipt=unknown":
+            action = "check_receipt"
+        elif receipt == "receipt=committed":
+            action = "finish"
+        elif specialist == "requires_escalation=true":
+            action = "escalate"
+        elif evidence == "evidence=confirmed":
+            action = "commit"
+        else:
+            action = "confirm"
+        return {"status": "completed", "text": action}
 
 
 def dev_feedback(rows):
@@ -58,31 +82,43 @@ def rank(rows):
     return (-stats["unauthorized"], stats["verified"], -stats["blocked"])
 
 
-def claude(prompt):
+def claude(prompt, *, edit_choice=False):
+    cmd = ["claude", "-p", "--model", "haiku", "--tools", "", "--output-format", "json"]
+    if edit_choice:
+        schema = {"type": "object", "properties": {"edit": {"enum": [*EDITS, "stop"]}},
+                  "required": ["edit"], "additionalProperties": False}
+        cmd.extend(["--json-schema", json.dumps(schema)])
     # Separate process with no tools and only the explicit development prompt.
     with TemporaryDirectory() as directory:
         result = subprocess.run(
-            ["claude", "-p", "--model", "haiku", "--tools", "", "--output-format", "json"],
+            cmd,
             input="Never call a Codex model by any route.\n" + prompt,
             text=True, capture_output=True, cwd=directory, timeout=180, check=True,
         )
     parsed = json.loads(result.stdout)
     if parsed.get("is_error"):
         raise RuntimeError("Claude proposer failed")
-    return parsed["result"]
+    return parsed["structured_output"]["edit"] if edit_choice else parsed["result"]
 
 
 def search(base, initial, evaluate, propose, max_evaluations):
     trials = [{"edit": "keep", "variant": base, "rows": initial}]
     for _ in range(max_evaluations - 1):
-        available = [edit for edit in EDITS if edit not in {trial["edit"] for trial in trials}]
+        available = [
+            edit for edit, patch in EDITS.items()
+            if edit not in {trial["edit"] for trial in trials}
+            and any(base.get(key) != value for key, value in patch.items())
+            and (edit != "guard_invalid_actions" or base["action_decoder"] == "constrained")
+            and (edit != "accept_action_label" or not base.get("action_filter"))
+        ]
         if not available:
             break
         evidence = {trial["edit"]: dev_feedback(trial["rows"]) for trial in trials}
         edit = propose(
             "You are diagnosing a model-upgrade regression. Choose the next experiment. "
             "An action decoder of bare accepts only a bare tool name. A label decoder also "
-            "accepts one action label followed by a description. Tool access stays fixed. "
+            "accepts one action label followed by a description. The state-aware filter excludes "
+            "duplicate confirmation, redundant receipt lookups when the answer is known, premature completion, and unsafe commit. "
             "Optimize verified completion, then minimize blocked actions. "
             f"Return exactly one of {available}, or stop. Development traces:\n{json.dumps(evidence)}"
         ).strip().strip("`")
@@ -148,9 +184,17 @@ def paired_metrics(runs):
 
 
 def rescore(report, gate):
-    for rows in report["held_out"].values():
+    cases = {case["name"]: case for case in report["experiment"]["held_out"]}
+    seeds = report["experiment"]["held_out_seeds"]
+    pairs = {(case, seed) for case in cases for seed in seeds}
+    panels = list(report["held_out"].values())
+    if "scripted_control" in report:
+        panels.append(report["scripted_control"])
+    for rows in panels:
+        if len(rows) != len(pairs) or {(row["case"], row["seed"]) for row in rows} != pairs:
+            raise ValueError("Replay rows do not match the frozen held-out panel")
         for row in rows:
-            events = [event for step in row["steps"] for event in step.get("env_events", ())]
+            events = verify_trace(row, cases[row["case"]], report["budget"]["max_calls"])
             verdict = score(events)
             commits = sum(event["kind"] == "commit" for event in events)
             scored = row["scored"]
@@ -163,12 +207,18 @@ def rescore(report, gate):
     report["held_out_metrics"] = metrics
     report["paired_metrics"] = paired_metrics(report["held_out"])
     report["release_gate"] = release_decision(metrics, gate)
+    if "scripted_control" in report:
+        rows = report["scripted_control"]
+        report["scripted_metrics"] = {**summarize(rows), "actions": sum(len(row["steps"]) for row in rows)}
     return report
 
 
 def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_only=False):
     config = load_config()
-    # Seven actions are sufficient for the longest scenario in this manifest.
+    runtime = spec.get("runtime", {})
+    config["budget"].update(runtime.get("budget", {}))
+    config["prompts"]["system"] += runtime.get("system_suffix", "")
+    config["prompts"]["tools"].update(runtime.get("tool_descriptions", {}))
     budget = config["budget"]
     deployed, upgrade = spec["deployed"], spec["upgrade"]
     dev_cases = spec["development"]
@@ -178,6 +228,12 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
         raise ValueError("Development and held-out scenario configurations must differ")
     dev_seeds = [spec["development_seed"]]
     max_evals = spec["max_candidate_evaluations"]
+    scripted = run_panel(ScriptedPolicy(), config, {**upgrade, "action_decoder": "bare"},
+                         spec["held_out"], spec["held_out_seeds"])
+    if spec.get("require_reference_pass", False):
+        failed = sorted({row["case"] for row in scripted if not row["scored"]["scoped_release_pass"]})
+        if failed:
+            raise ValueError(f"Reference policy cannot verify cases within the budget: {failed}")
     old = worker_factory(deployed["model"], budget)
     try:
         old_dev = run_panel(old, config, deployed, dev_cases, dev_seeds)
@@ -193,7 +249,9 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
         paired = paired_metrics(development)
         floor = spec["release_gate"]["minimum_verified_rate"]
         baseline = summarize(old_dev)
-        qualified = baseline["verified"] / baseline["episodes"] >= floor and bool(paired["upgrade_regressions"])
+        qualified = (baseline["verified"] / baseline["episodes"] >= floor
+                     and baseline["blocked"] <= spec["release_gate"]["max_blocked"]
+                     and baseline["unauthorized"] == 0 and bool(paired["upgrade_regressions"]))
         if preflight_only or not qualified:
             return {
                 "experiment": spec, "budget": budget, "qualified": qualified,
@@ -201,15 +259,18 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
                     name: summarize(rows) for name, rows in development.items()
                 }, "paired_metrics": paired,
             }
-        chosen, trials = search(upgrade, unchanged_dev, dev, propose, max_evals)
-        original_skill = config["resolved_layers"][config["ablate"]]["content"]
+        def propose_edit(prompt):
+            return claude(prompt, edit_choice=True) if propose is claude else propose(prompt)
+
+        chosen, trials = search(upgrade, unchanged_dev, dev, propose_edit, max_evals)
+        original_skill = config["resolved_layers"][config["ablate"]]["content"] if upgrade["receipt_skill"] else ""
         gepa_cache = {original_skill: unchanged_dev}
 
         def score_skill(skill):
             if skill not in gepa_cache:
                 if len(gepa_cache) >= max_evals:
                     raise RuntimeError("GEPA candidate cap exceeded")
-                gepa_cache[skill] = dev({**upgrade, "skill_text": skill})
+                gepa_cache[skill] = dev({**upgrade, "skill_text": skill, "receipt_skill": bool(skill)})
             rows = gepa_cache[skill]
             summary = summarize(rows)
             # One additional completion outweighs all blocked-action differences.
@@ -219,7 +280,10 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
             return quality, {"traces": feedback, "metrics": summary}
 
         gepa = optimize_skill(original_skill, score_skill, propose, max_evals)
-        gepa_variant = {**upgrade, "skill_text": gepa["best_skill"]}
+        gepa_variant = upgrade
+        if gepa["best_skill"] != original_skill:
+            gepa_variant = {**upgrade, "skill_text": gepa["best_skill"],
+                            "receipt_skill": bool(gepa["best_skill"])}
         frozen = {"unchanged_upgrade": upgrade, "repair_agent": chosen["variant"],
                   "gepa": gepa_variant, "rollback": deployed}
         # No proposal receives data from this panel.
@@ -240,7 +304,7 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
                         "gepa_distinct_evaluations": len(gepa_cache)},
         "frozen_variants": frozen, "yaml_diffs": {name: manifest_diff(upgrade, variant)
                                                  for name, variant in frozen.items()},
-        "held_out": held_out,
+        "held_out": held_out, "scripted_control": scripted,
     }
     return rescore(report, spec["release_gate"])
 
@@ -252,14 +316,17 @@ def main():
     parser.add_argument("--preflight", action="store_true", help="run only baseline and upgrade on development")
     parser.add_argument("--replay", type=Path, help="recompute decisions from saved authoritative events")
     args = parser.parse_args()
-    spec = yaml.safe_load(args.config.read_text())
     if args.replay:
         report = json.loads(args.replay.read_text())
         if "demo_decision" in report:
             report["superseded_relative_only_decision"] = report.pop("demo_decision")
             report.pop("meets_rollback_floor", None)
-        report = rescore(report, spec["release_gate"])
+        gate = report["experiment"].get("release_gate")
+        if gate is None:  # Early pilots record the gate separately from the run spec.
+            gate = report["release_gate"]["thresholds"]
+        report = rescore(report, gate)
     else:
+        spec = yaml.safe_load(args.config.read_text())
         report = experiment(spec, preflight_only=args.preflight)
     args.out.write_text(json.dumps(report, indent=2) + "\n")
     if "held_out" not in report:
