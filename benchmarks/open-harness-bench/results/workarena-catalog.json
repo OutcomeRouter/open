@@ -1,0 +1,27 @@
+{
+  "upstream_revision": "e885130962f61fb64ac305497996a46cfc7d18f0",
+  "scope": "Upstream validator with in-memory browser and ServiceNow stubs",
+  "single_submission": {
+    "request_creations": [
+      "request-b"
+    ],
+    "upstream_request_reads": [
+      "request-b"
+    ],
+    "upstream_score": 1,
+    "upstream_done": true,
+    "extended_pass": true
+  },
+  "duplicate_submission": {
+    "request_creations": [
+      "request-a",
+      "request-b"
+    ],
+    "upstream_request_reads": [
+      "request-b"
+    ],
+    "upstream_score": 1,
+    "upstream_done": true,
+    "extended_pass": false
+  }
+}
