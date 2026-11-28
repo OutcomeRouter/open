@@ -1,0 +1,77 @@
+{
+  "upstream_revision": "12b7565679ce5006230b820666353673a133db93",
+  "task": "regex-log",
+  "step_budget_per_arm": 4,
+  "initial_regex_sha256": "8c16be2208770f536ebfb7d95d58aef6bb9010db2e27073270efa39f3e1d1ecb",
+  "review_inputs": {
+    "regression": {
+      "line": "2025-01-01 192.0.2.30 2025-01-02",
+      "expected_matches": [
+        "2025-01-02"
+      ]
+    },
+    "smoke": {
+      "line": "2025-01-01 192.0.2.30",
+      "expected_matches": [
+        "2025-01-01"
+      ]
+    }
+  },
+  "same_final_artifact": true,
+  "detailed_handoff": {
+    "events": [
+      {
+        "actor": "writer",
+        "action": "write_candidate",
+        "result": "oracle artifact"
+      },
+      {
+        "actor": "writer",
+        "action": "handoff",
+        "evidence": "regression input"
+      },
+      {
+        "actor": "reviewer",
+        "action": "check",
+        "case": "regression",
+        "passed": true
+      },
+      {
+        "actor": "reviewer",
+        "action": "close"
+      }
+    ],
+    "steps": 4,
+    "upstream_pass": true,
+    "extended_pass": true,
+    "artifact_sha256": "319c325a828bb14a1c6d6c0d748c5cd52061b7241841a9405d59ef7dcc861d93"
+  },
+  "bare_handoff": {
+    "events": [
+      {
+        "actor": "writer",
+        "action": "write_candidate",
+        "result": "oracle artifact"
+      },
+      {
+        "actor": "writer",
+        "action": "handoff",
+        "evidence": "failure status only"
+      },
+      {
+        "actor": "reviewer",
+        "action": "check",
+        "case": "smoke",
+        "passed": true
+      },
+      {
+        "actor": "reviewer",
+        "action": "close"
+      }
+    ],
+    "steps": 4,
+    "upstream_pass": true,
+    "extended_pass": false,
+    "artifact_sha256": "319c325a828bb14a1c6d6c0d748c5cd52061b7241841a9405d59ef7dcc861d93"
+  }
+}
