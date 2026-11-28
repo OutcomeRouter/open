@@ -79,6 +79,8 @@ budget = "four calls per task"
 
 The report shows which tasks changed verdict in each direction. It rejects mismatched task sets, epochs, fixture contents, runner versions, and per-attempt time limits. The fixture hash covers the spec, starting files, and files under `checks/`. External tools, API revisions, and actual usage need separate records. The local runner cannot enforce an external agent’s model-call budget.
 
+The task-weighted result averages each worker’s pass rate within each task, then gives each task equal weight. The 95% interval resamples paired task-level differences with replacement. A task with several epochs still contributes one observation. The report omits the interval for a single task. Interpret intervals in light of the task mix and shared task families. [Inspect scoring metrics](https://inspect.aisi.org.uk/metrics.html) · [METR evaluation analysis](https://github.com/METR/eval-analysis-public)
+
 ## When do overlapping requests interrupt the owner?
 
 In the [Acme AgentScope experiment](experiments/acme/replay.py), fresh agents request checkout capacity before a Friday sale. Som approves a service, a dollar limit per change, and an expiry. A Saturday extension needs a new decision. An extension with no cost estimate gets a request for its price.

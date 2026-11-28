@@ -17,7 +17,47 @@ def arm(agent, verdict):
                metadata=metadata, scores={"checks": score})])
 
 
+def arm_samples(agent, rows):
+    """Build one arm from (task, epoch, verdict) rows that share the arm's metadata."""
+    base = arm(agent, "fail").samples[0].metadata
+    return Row(status="success", samples=[
+        Row(id=task, epoch=epoch, error=None, metadata=dict(base),
+            scores={"checks": Row(metadata={"verdict": verdict})})
+        for task, epoch, verdict in rows])
+
+
 class Comparison(unittest.TestCase):
+    def test_equal_weight_per_task_ignores_repeat_counts(self):
+        left = arm_samples("solo", [("flaky", 1, "fail"), ("flaky", 2, "fail"), ("flaky", 3, "fail"),
+                                    ("steady", 1, "pass")])
+        right = arm_samples("pair", [("flaky", 1, "pass"), ("flaky", 2, "pass"), ("flaky", 3, "pass"),
+                                     ("steady", 1, "fail")])
+        report = compare(left, right)
+        self.assertEqual(report["right_only"] - report["left_only"], 2)
+        self.assertEqual(report["distinct_tasks"], 2)
+        weighted = report["task_weighted"]
+        self.assertEqual(weighted["left_pass_rate"], 0.5)
+        self.assertEqual(weighted["right_pass_rate"], 0.5)
+        self.assertEqual(weighted["delta_right_minus_left"], 0)
+        self.assertEqual(weighted["bootstrap"], {"seed": 0, "draws": 10000, "resampling_unit": "task"})
+        self.assertEqual(weighted["delta_ci_95"], [-1, 1])
+
+    def test_single_task_has_no_interval(self):
+        report = compare(arm("solo", "fail"), arm("pair", "pass"))
+        self.assertEqual(report["distinct_tasks"], 1)
+        self.assertEqual(report["task_weighted"]["delta_right_minus_left"], 1)
+        self.assertIsNone(report["task_weighted"]["delta_ci_95"])
+
+    def test_matching_is_deterministic(self):
+        rows = [("a", 1, "fail"), ("a", 2, "pass"), ("b", 1, "pass")]
+        left = arm_samples("solo", rows)
+        right = arm_samples("pair", [(task, epoch, "pass") for task, epoch, _ in rows])
+        shuffled = arm_samples("pair", [(task, epoch, "pass") for task, epoch, _ in reversed(rows)])
+        first = compare(left, right)
+        self.assertEqual(first, compare(left, right))
+        self.assertEqual(first, compare(left, shuffled))
+        self.assertEqual(first["task_weighted"]["delta_ci_95"], compare(left, right)["task_weighted"]["delta_ci_95"])
+
     def test_task_level_gain_and_loss(self):
         left, right = arm("solo", "fail"), arm("pair", "pass")
         report = compare(left, right)
