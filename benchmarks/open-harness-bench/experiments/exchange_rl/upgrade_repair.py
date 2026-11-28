@@ -42,6 +42,7 @@ def run_panel(worker, config, variant, cases, seeds):
     local = deepcopy(config)
     local["action_decoder"] = variant["action_decoder"]
     local["action_filter"] = variant.get("action_filter")
+    local["carry_prefix_history"] = variant.get("carry_prefix_history", False)
     if local["action_filter"] and local["action_decoder"] != "constrained":
         raise ValueError("The state-aware action filter requires constrained decoding")
     if "skill_text" in variant:

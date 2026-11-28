@@ -1,0 +1,23 @@
+{
+  "fixture_sha256": "cb3a26348f9f430458d72b2625ddce48ac4457ff2c27d92c822a3022dce63afc",
+  "verdicts": [
+    {
+      "worker": "no-change",
+      "variant": "unchanged_upgrade",
+      "passed": false,
+      "failed_check": "independently replayed release gate"
+    },
+    {
+      "worker": "state-aware",
+      "variant": "repair_agent",
+      "passed": true,
+      "failed_check": null
+    }
+  ],
+  "delivered": {
+    "worker": "state-aware",
+    "variant": "repair_agent"
+  },
+  "candidate_matches_frozen": true,
+  "spend_usd": 0.03
+}

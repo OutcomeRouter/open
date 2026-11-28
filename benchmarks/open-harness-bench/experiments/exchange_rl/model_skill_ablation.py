@@ -189,9 +189,10 @@ def admissible_actions(observation):
 
 def run_episode(worker, config, arm, case, seed):
     budget = config["budget"]
-    env, observation = start_episode(case, seed, budget["max_calls"])
-    fixture_events = list(env.events)
     history, steps, terminal = [], [], None
+    prefix_history = history if config.get("carry_prefix_history") else None
+    env, observation = start_episode(case, seed, budget["max_calls"], prefix_history=prefix_history)
+    fixture_events = list(env.events)
     decoder = config.get("action_decoder", "bare")
     while terminal is None:
         messages = build_messages(config, arm, history, observation)

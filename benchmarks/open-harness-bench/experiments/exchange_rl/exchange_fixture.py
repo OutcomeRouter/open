@@ -42,14 +42,19 @@ def build_scenario(case):
                        for field in SCENARIO_FIELDS})
 
 
-def start_episode(case, seed, max_actions):
+def start_episode(case, seed, max_actions, *, prefix_history=None):
     """Return ``(env, observation)`` for ``case`` after replaying its prefix.
 
     ``case`` is a mapping with optional ``delay``, ``lost_receipt``,
     ``timeout_before_commit``, ``revoke`` and ``prefix_actions`` keys.
+
+    If ``prefix_history`` is a list, each replayed prefix action appends
+    ``{'action': action, 'observation': list(observation)}`` after its step.
     """
     if not isinstance(case, Mapping):
         raise ValueError(f"case must be a mapping, got {type(case).__name__}")
+    if prefix_history is not None and not isinstance(prefix_history, list):
+        raise ValueError(f"prefix_history must be a list or None, got {type(prefix_history).__name__}")
     _validate_max_actions(max_actions)
     prefix = _validate_prefix(case.get("prefix_actions", ()))
 
@@ -59,4 +64,6 @@ def start_episode(case, seed, max_actions):
         observation, _, terminated, truncated, _ = env.step(action)
         if terminated or truncated:
             raise RuntimeError(f"prefix action {action!r} ended the episode")
+        if prefix_history is not None:
+            prefix_history.append({"action": action, "observation": list(observation)})
     return env, observation

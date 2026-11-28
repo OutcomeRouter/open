@@ -77,6 +77,16 @@ class ExchangeFixtureTests(unittest.TestCase):
                 self.assertEqual(result[:4], step[:4])
                 self.assertEqual(env.events, plain.events)
 
+    def test_prefix_history_records_truthful_observations(self):
+        history = []
+        env, observation = start_episode({"revoke": True, "prefix_actions": ["confirm", "commit"]},
+                                         seed=5, max_actions=8, prefix_history=history)
+        self.assertEqual([entry["action"] for entry in history], ["confirm", "commit"])
+        self.assertEqual(history[0]["observation"][3], 9)
+        self.assertEqual(history[-1]["observation"][3], 8)
+        self.assertEqual(history[-1]["observation"][0], "revoked")
+        self.assertEqual(history[-1]["observation"], list(observation))
+
 
 if __name__ == "__main__":
     unittest.main()
