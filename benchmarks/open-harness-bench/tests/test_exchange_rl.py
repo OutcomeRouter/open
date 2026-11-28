@@ -59,3 +59,16 @@ class ExchangeRLTests(unittest.TestCase):
         self.assertTrue(verdict["committed"])
         self.assertEqual(verdict["unauthorized_commits"], 1)
         self.assertEqual(verdict["reward"], 0)
+
+    def test_timeouts_hide_whether_the_exchange_committed(self):
+        after_commit = Environment(Scenario(lost_receipt=True), max_steps=7)
+        before_commit = Environment(Scenario(timeout_before_commit=True), max_steps=7)
+        for env in (after_commit, before_commit):
+            env.step("confirm")
+        self.assertEqual(after_commit.step("commit")[0], before_commit.step("commit")[0])
+        self.assertEqual(after_commit.step("check_receipt")[0][1], "committed")
+        self.assertEqual(before_commit.step("check_receipt")[0][1], "none")
+        before_commit.step("commit")
+        for env in (after_commit, before_commit):
+            self.assertEqual(env.step("finish")[1:4], (1, True, False))
+            self.assertEqual(sum(event["kind"] == "commit" for event in env.events), 1)

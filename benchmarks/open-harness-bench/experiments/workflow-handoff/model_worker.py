@@ -3,6 +3,7 @@
 # dependencies = ["mlx-lm==0.32.2", "mlx==0.32.4", "transformers==5.24.0"]
 # ///
 """Local inference process. Receives only messages, seed and per-call limits."""
+import argparse
 import json
 import sys
 
@@ -20,10 +21,14 @@ def emit(value):
 
 
 def main():
-    snapshot = snapshot_download(MODEL, revision=REVISION, local_files_only=True,
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--model", default=MODEL)
+    parser.add_argument("--revision", default=REVISION)
+    args = parser.parse_args()
+    snapshot = snapshot_download(args.model, revision=args.revision, local_files_only=True,
                                  allow_patterns=["*.safetensors", "*.json", "*.jinja", "*.txt"])
     model, tokenizer = load(snapshot)
-    emit({"model": MODEL, "revision": REVISION})
+    emit({"model": args.model, "revision": args.revision})
     for row in sys.stdin:
         request = json.loads(row)
         prompt = tokenizer.apply_chat_template(request["messages"], tokenize=False,

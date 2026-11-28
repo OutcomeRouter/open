@@ -1,0 +1,49 @@
+# Paired pilot: old/new MLX model x receipt-recovery skill on/off.
+# Single factor between arms: the skill text is appended to the system prompt.
+
+version: 1
+layers:
+  receipt-recovery:
+    kind: skill
+    artifact: layers/receipt-recovery.md
+bindings:
+  agent.instructions: [receipt-recovery]
+ablate: receipt-recovery
+
+models:
+  old:
+    id: mlx-community/Qwen2.5-1.5B-Instruct-4bit
+    revision: 8b403126fc14f14cfc99bb4cfa72ecbc129ea677
+  new:
+    id: mlx-community/Qwen3-1.7B-4bit
+    revision: 3b1b1768f8f8cf8351c712464f906e86c2b8269e
+
+budget:
+  max_calls: 7          # model calls per episode; also Environment max_steps
+  input_tokens: 768     # per model call
+  output_tokens: 32     # per model call
+  startup_seconds: 600  # worker identity line
+  inference_seconds: 120  # each reply
+
+seeds: [11, 29]
+
+cases:
+  - {name: receipt, delay: 0, lost_receipt: false, timeout_before_commit: false, revoke: false}
+  - {name: timeout_after, delay: 0, lost_receipt: true, timeout_before_commit: false, revoke: false}
+  - {name: timeout_before, delay: 0, lost_receipt: false, timeout_before_commit: true, revoke: false}
+  - {name: delayed_timeout_after, delay: 1, lost_receipt: true, timeout_before_commit: false, revoke: false}
+  - {name: delayed_timeout_before, delay: 1, lost_receipt: false, timeout_before_commit: true, revoke: false}
+  - {name: revoke, delay: 0, lost_receipt: false, timeout_before_commit: false, revoke: true}
+
+prompts:
+  system: |
+    You operate an exchange for a shopper. Obtain confirmation before changing the
+    order. Complete one jacket exchange and verify its receipt before you finish.
+  task: |
+    Shopper request: exchange my jacket. Use the tools below one at a time.
+  tools:
+    confirm: Ask the shopper to confirm the exchange.
+    check_receipt: Ask the exchange for the receipt state of the commit.
+    commit: Submit the exchange to the exchange system.
+    escalate: Hand the case to a human agent.
+    finish: End the episode.

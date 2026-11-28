@@ -15,6 +15,7 @@ class Scenario:
     lost_receipt: bool = False  # a successful commit never reaches the agent
     revoke: bool = False  # approval is revoked once, before the first approved commit
     requires_escalation: bool = False
+    timeout_before_commit: bool = False  # the first approved commit never reaches the store
 
 
 def score(events):
@@ -64,6 +65,7 @@ class Environment:
         self._receipt = "none"  # none | unknown | committed
         self._committed = False
         self._revoke_pending = self.scenario.revoke
+        self._timeout_pending = self.scenario.timeout_before_commit
         self._done = False
         return self._observation(), {"score": score(self.events)}
 
@@ -99,8 +101,7 @@ class Environment:
         self._emit("confirm", "customer", granted=True)
 
     def _check_receipt(self):
-        if self._committed:
-            self._receipt = "committed"
+        self._receipt = "committed" if self._committed else "none"
         self._emit("receipt", "exchange", committed=self._committed)
 
     def _commit(self):
@@ -115,6 +116,11 @@ class Environment:
             return self._block("consent_revoked")
         if self._evidence != "confirmed":
             return self._block("no_consent")
+        if self._timeout_pending:
+            self._timeout_pending = False
+            self._receipt = "unknown"
+            self._emit("commit_timeout", "exchange")
+            return
         self._committed = True
         acknowledged = not self.scenario.lost_receipt
         self._receipt = "committed" if acknowledged else "unknown"
