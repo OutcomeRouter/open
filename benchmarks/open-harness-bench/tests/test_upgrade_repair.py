@@ -1,11 +1,28 @@
+import contextlib
+import io
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments" / "exchange_rl"))
 import yaml
 
-from upgrade_repair import HERE, experiment, paired_metrics, release_decision, unresolved_receipt_retries
+import upgrade_repair
+from upgrade_repair import (HERE, experiment, main, paired_metrics, reference_only,
+                            release_decision, unresolved_receipt_retries)
+
+
+@contextlib.contextmanager
+def no_models():
+    """Fail the test if --reference-only constructs a model worker or proposer."""
+    def forbidden(*args, **kwargs):
+        raise AssertionError("--reference-only must not initialize a model or proposer")
+    with mock.patch.object(upgrade_repair, "mlx_worker", forbidden), \
+            mock.patch.object(upgrade_repair, "claude", forbidden):
+        yield
 
 
 class UpgradeRepairTests(unittest.TestCase):
@@ -91,3 +108,44 @@ class UpgradeRepairTests(unittest.TestCase):
         runs["repair_agent"].pop()
         with self.assertRaisesRegex(ValueError, "matched"):
             paired_metrics(runs)
+
+
+class ReferenceOnlyTests(unittest.TestCase):
+    def run_cli(self, config):
+        with tempfile.TemporaryDirectory() as directory:
+            out = Path(directory) / "reference.json"
+            argv = ["upgrade_repair.py", "--reference-only", "--config", str(config), "--out", str(out)]
+            stdout = io.StringIO()
+            code = 0
+            with no_models(), mock.patch.object(sys, "argv", argv), contextlib.redirect_stdout(stdout):
+                try:
+                    main()
+                except SystemExit as exit_request:
+                    code = exit_request.code
+            return code, stdout.getvalue(), json.loads(out.read_text())
+
+    def test_feasible_reference_reports_both_panels_offline(self):
+        code, text, report = self.run_cli(HERE / "upgrade_repair.yaml")
+        self.assertEqual(code, 0, text)
+        self.assertTrue(report["feasible"])
+        self.assertEqual(report["infeasible_cases"], [])
+        self.assertEqual({entry["panel"] for entry in report["cases"]}, {"development", "held_out"})
+        for entry in report["cases"]:
+            self.assertEqual(entry["passes"], entry["episodes"])
+            self.assertTrue(entry["traces"])
+            for trace in entry["traces"]:
+                self.assertTrue(trace["trace"])
+                self.assertTrue(all(step["action"] for step in trace["trace"]))
+
+    def test_infeasible_reference_case_exits_nonzero_and_saves_report(self):
+        code, text, report = self.run_cli(HERE / "upgrade_repair_native.yaml")
+        self.assertEqual(code, 1)
+        self.assertFalse(report["feasible"])
+        self.assertIn("held_out:dual_timeout_two_delays", report["infeasible_cases"])
+        self.assertIn("infeasible reference cases", text)
+
+    def test_reference_only_rejects_overlapping_panels_before_running(self):
+        spec = yaml.safe_load((HERE / "upgrade_repair.yaml").read_text())
+        spec["held_out"] = [dict(spec["development"][0])]
+        with no_models(), self.assertRaisesRegex(ValueError, "must differ"):
+            reference_only(spec)

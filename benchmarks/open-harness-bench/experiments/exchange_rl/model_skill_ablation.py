@@ -211,6 +211,9 @@ def run_episode(worker, config, arm, case, seed):
             terminal = f"model_{reply['status']}"
             break
         action = decode_action(str(reply.get("text", "")), decoder)
+        offered = generation_options.get("allowed_actions")
+        if action is not None and offered is not None and action not in offered:
+            action = None
         if action is None:
             record["action"] = None
             steps.append(record)

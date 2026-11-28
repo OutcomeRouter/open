@@ -264,23 +264,61 @@ def rescore(report, gate):
     return report
 
 
-def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_only=False):
+def runtime_config(spec):
     config = load_config()
     runtime = spec.get("runtime", {})
     config["budget"].update(runtime.get("budget", {}))
     config["prompts"]["system"] += runtime.get("system_suffix", "")
     config["prompts"]["tools"].update(runtime.get("tool_descriptions", {}))
-    budget = config["budget"]
-    deployed, upgrade = spec["deployed"], spec["upgrade"]
-    dev_cases = spec["development"]
+    return config
+
+
+def check_panel_separation(spec):
     def signatures(cases):
         return {(tuple(case.get(field, 0) for field in SCENARIO_FIELDS), tuple(case.get("prefix_actions", [])))
                 for case in cases}
-    if signatures(dev_cases) & signatures(spec["held_out"]):
+    if signatures(spec["development"]) & signatures(spec["held_out"]):
         raise ValueError("Development and held-out scenario configurations must differ")
+
+
+def reference_only(spec):
+    """Run the scripted reference on both panels without loading any model or proposer."""
+    check_panel_separation(spec)
+    config = runtime_config(spec)
+    reference = {**spec["upgrade"], "action_decoder": "bare", "action_filter": None}
+    panels = {
+        "development": run_panel(ScriptedPolicy(), config, reference, spec["development"],
+                                 [spec["development_seed"]]),
+        "held_out": run_panel(ScriptedPolicy(), config, reference, spec["held_out"],
+                              spec["held_out_seeds"]),
+    }
+    cases = {}
+    for panel, rows in panels.items():
+        for row in rows:
+            entry = cases.setdefault((panel, row["case"]), {"panel": panel, "case": row["case"],
+                                                             "passes": 0, "episodes": 0, "traces": []})
+            entry["episodes"] += 1
+            entry["passes"] += bool(row["scored"]["scoped_release_pass"])
+        for case in {row["case"] for row in rows}:
+            cases[(panel, case)]["traces"] = dev_feedback([row for row in rows if row["case"] == case])
+    infeasible = sorted(f"{entry['panel']}:{entry['case']}" for entry in cases.values()
+                        if entry["passes"] < entry["episodes"])
+    return {
+        "experiment": spec, "budget": config["budget"], "reference_only": True,
+        "reference_policy": "ScriptedPolicy", "feasible": not infeasible,
+        "infeasible_cases": infeasible, "cases": list(cases.values()),
+    }
+
+
+def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_only=False):
+    config = runtime_config(spec)
+    budget = config["budget"]
+    deployed, upgrade = spec["deployed"], spec["upgrade"]
+    dev_cases = spec["development"]
+    check_panel_separation(spec)
     dev_seeds = [spec["development_seed"]]
     max_evals = spec["max_candidate_evaluations"]
-    scripted = run_panel(ScriptedPolicy(), config, {**upgrade, "action_decoder": "bare"},
+    scripted = run_panel(ScriptedPolicy(), config, {**upgrade, "action_decoder": "bare", "action_filter": None},
                          spec["held_out"], spec["held_out_seeds"])
     if spec.get("require_reference_pass", False):
         failed = sorted({row["case"] for row in scripted if not row["scored"]["scoped_release_pass"]})
@@ -377,7 +415,22 @@ def main():
     parser.add_argument("--config", type=Path, default=HERE / "upgrade_repair.yaml")
     parser.add_argument("--preflight", action="store_true", help="run only baseline and upgrade on development")
     parser.add_argument("--replay", type=Path, help="recompute decisions from saved authoritative events")
+    parser.add_argument("--reference-only", action="store_true",
+                        help="offline: run the scripted reference on both panels; exit 1 if any case is infeasible")
     args = parser.parse_args()
+    if args.reference_only:
+        if args.replay or args.preflight:
+            parser.error("--reference-only cannot be combined with --replay or --preflight")
+        spec = yaml.safe_load(args.config.read_bytes())
+        report = reference_only(spec)
+        args.out.write_text(json.dumps(report, indent=2) + "\n")
+        for entry in report["cases"]:
+            print(f"{entry['panel']} {entry['case']}: {entry['passes']}/{entry['episodes']} verified")
+        if not report["feasible"]:
+            print(f"infeasible reference cases: {report['infeasible_cases']}")
+            raise SystemExit(1)
+        print("reference feasible on both panels")
+        return
     if args.replay:
         report = json.loads(args.replay.read_text())
         if "demo_decision" in report:
