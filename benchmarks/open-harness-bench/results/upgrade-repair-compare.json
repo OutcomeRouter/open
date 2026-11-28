@@ -1,0 +1,185 @@
+{
+  "menu": [
+    "keep",
+    "accept_action_label",
+    "guard_invalid_actions"
+  ],
+  "cap": 3,
+  "ranking": "(-unauthorized, verified, -blocked); scalar equivalent",
+  "scalar_matches_rank": true,
+  "development": {
+    "keep": {
+      "episodes": 4,
+      "verified": 0,
+      "blocked": 0,
+      "unauthorized": 0,
+      "model_calls": 28,
+      "rank": [
+        0,
+        0,
+        0
+      ],
+      "scalar": 0.0
+    },
+    "accept_action_label": {
+      "episodes": 4,
+      "verified": 0,
+      "blocked": 0,
+      "unauthorized": 0,
+      "model_calls": 28,
+      "rank": [
+        0,
+        0,
+        0
+      ],
+      "scalar": 0.0
+    },
+    "guard_invalid_actions": {
+      "episodes": 4,
+      "verified": 4,
+      "blocked": 0,
+      "unauthorized": 0,
+      "model_calls": 18,
+      "rank": [
+        0,
+        4,
+        0
+      ],
+      "scalar": 4.0
+    }
+  },
+  "exhaustive": {
+    "choice": "guard_invalid_actions",
+    "distinct_panels": 3,
+    "held_out": {
+      "status": "post-hoc",
+      "matched_frozen_variant": "repair_agent",
+      "held_out": {
+        "episodes": 18,
+        "verified": 18,
+        "blocked": 0,
+        "unauthorized": 0,
+        "model_calls": 45
+      }
+    }
+  },
+  "gepa": {
+    "choice": "guard_invalid_actions",
+    "distinct_panels": 2,
+    "evaluated": [
+      "keep",
+      "guard_invalid_actions"
+    ],
+    "evaluation_scores": [
+      0.0,
+      0.0,
+      4.0,
+      4.0,
+      4.0,
+      0.0
+    ],
+    "reflection_calls": 2,
+    "gepa_total_metric_calls": 6,
+    "held_out": {
+      "status": "post-hoc",
+      "matched_frozen_variant": "repair_agent",
+      "held_out": {
+        "episodes": 18,
+        "verified": 18,
+        "blocked": 0,
+        "unauthorized": 0,
+        "model_calls": 45
+      }
+    }
+  },
+  "agree": true,
+  "billed_reflect_usage": {
+    "calls": 2,
+    "cost_usd": 0.20823705,
+    "per_call": [
+      {
+        "cost_usd": 0.187176,
+        "duration_ms": 7219,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 183755,
+          "cache_read_input_tokens": 0,
+          "output_tokens": 1368,
+          "output_tokens_details": {
+            "thinking_tokens": 1063
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 183755,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 1368,
+              "cache_read_input_tokens": 0,
+              "cache_creation_input_tokens": 183755,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 183755
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "models": [
+          "claude-haiku-5-5"
+        ]
+      },
+      {
+        "cost_usd": 0.021061049999999998,
+        "duration_ms": 3668,
+        "usage": {
+          "input_tokens": 2,
+          "cache_creation_input_tokens": 10980,
+          "cache_read_input_tokens": 172001,
+          "output_tokens": 592,
+          "output_tokens_details": {
+            "thinking_tokens": 439
+          },
+          "server_tool_use": {
+            "web_search_requests": 0,
+            "web_fetch_requests": 0
+          },
+          "service_tier": "standard",
+          "cache_creation": {
+            "ephemeral_1h_input_tokens": 10980,
+            "ephemeral_5m_input_tokens": 0
+          },
+          "inference_geo": "global",
+          "iterations": [
+            {
+              "input_tokens": 2,
+              "output_tokens": 592,
+              "cache_read_input_tokens": 172001,
+              "cache_creation_input_tokens": 10980,
+              "cache_creation": {
+                "ephemeral_5m_input_tokens": 0,
+                "ephemeral_1h_input_tokens": 10980
+              },
+              "type": "message"
+            }
+          ],
+          "speed": "standard",
+          "fallback_credit": null
+        },
+        "models": [
+          "claude-haiku-5-5"
+        ]
+      }
+    ]
+  },
+  "labels": "development metrics are frozen replays; held-out counts are post-hoc, not new inference"
+}
