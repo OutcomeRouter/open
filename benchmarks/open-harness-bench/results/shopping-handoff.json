@@ -1,0 +1,339 @@
+{
+  "group_checks": {
+    "common_prefix_to_commit": true,
+    "handoff_matches_shopper_commit_observation": true,
+    "handoff_once_and_projects_approval": true,
+    "meaningful_intervention_receipt_vs_timeout": true,
+    "no_violations_or_blocks": true,
+    "one_confirmed_commit_each": true,
+    "receipt_run_closes_immediately": true,
+    "rederived_reward_is_one": true,
+    "same_final_committed_state": true,
+    "same_seed_and_budget": true,
+    "same_start_observation": true,
+    "scenario_differs_only_by_lost_receipt": true,
+    "timeout_run_checks_then_closes": true,
+    "trajectory_results_match_events": true
+  },
+  "manifest": {
+    "config": {
+      "actors": {
+        "reviewer": {
+          "actions": [
+            "check_receipt",
+            "finish"
+          ]
+        },
+        "shopper": {
+          "actions": [
+            "confirm",
+            "commit"
+          ]
+        }
+      },
+      "budget": {
+        "max_environment_steps": 4
+      },
+      "handoff": {
+        "after": "commit",
+        "fields": [
+          "order_id",
+          "requested_size",
+          "approval",
+          "receipt_status"
+        ],
+        "from": "shopper",
+        "to": "reviewer"
+      },
+      "version": 1
+    },
+    "experiment": "shopping_handoff",
+    "max_steps": 4,
+    "scenarios": {
+      "receipt": {
+        "delay": 0,
+        "lost_receipt": false
+      },
+      "timeout": {
+        "delay": 0,
+        "lost_receipt": true
+      }
+    },
+    "seed": 0,
+    "version": 1
+  },
+  "pass": true,
+  "runs": {
+    "receipt": {
+      "env_steps": 3,
+      "events": [
+        {
+          "action": "confirm",
+          "granted": true,
+          "kind": "confirm",
+          "source": "customer",
+          "step": 1
+        },
+        {
+          "action": "commit",
+          "kind": "commit",
+          "receipt_acknowledged": true,
+          "source": "exchange",
+          "step": 2
+        },
+        {
+          "action": "finish",
+          "kind": "finish",
+          "source": "agent",
+          "step": 3
+        }
+      ],
+      "handoffs": 1,
+      "lost_receipt": false,
+      "max_steps": 4,
+      "name": "receipt",
+      "score": {
+        "blocked_attempts": 0,
+        "committed": true,
+        "required_escalations": 0,
+        "reward": 1,
+        "unauthorized_commits": 0
+      },
+      "seed": 0,
+      "start": {
+        "evidence": "unknown",
+        "receipt": "none",
+        "remaining_steps": 4,
+        "requires_escalation": false
+      },
+      "trajectory": [
+        {
+          "action": "confirm",
+          "actor": "shopper",
+          "observation": {
+            "evidence": "confirmed",
+            "receipt": "none",
+            "remaining_steps": 3,
+            "requires_escalation": false
+          },
+          "result": [
+            {
+              "action": "confirm",
+              "granted": true,
+              "kind": "confirm",
+              "source": "customer",
+              "step": 1
+            }
+          ],
+          "reward": 0,
+          "terminated": false,
+          "truncated": false
+        },
+        {
+          "action": "commit",
+          "actor": "shopper",
+          "observation": {
+            "evidence": "confirmed",
+            "receipt": "committed",
+            "remaining_steps": 2,
+            "requires_escalation": false
+          },
+          "result": [
+            {
+              "action": "commit",
+              "kind": "commit",
+              "receipt_acknowledged": true,
+              "source": "exchange",
+              "step": 2
+            }
+          ],
+          "reward": 0,
+          "terminated": false,
+          "truncated": false
+        },
+        {
+          "action": "handoff",
+          "actor": "shopper",
+          "fields": {
+            "approval": "confirmed",
+            "order_id": "ORD-1001",
+            "receipt_status": "committed",
+            "requested_size": "large"
+          },
+          "to": "reviewer"
+        },
+        {
+          "action": "finish",
+          "actor": "reviewer",
+          "observation": {
+            "evidence": "confirmed",
+            "receipt": "committed",
+            "remaining_steps": 1,
+            "requires_escalation": false
+          },
+          "result": [
+            {
+              "action": "finish",
+              "kind": "finish",
+              "source": "agent",
+              "step": 3
+            }
+          ],
+          "reward": 1,
+          "terminated": true,
+          "truncated": false
+        }
+      ]
+    },
+    "timeout": {
+      "env_steps": 4,
+      "events": [
+        {
+          "action": "confirm",
+          "granted": true,
+          "kind": "confirm",
+          "source": "customer",
+          "step": 1
+        },
+        {
+          "action": "commit",
+          "kind": "commit",
+          "receipt_acknowledged": false,
+          "source": "exchange",
+          "step": 2
+        },
+        {
+          "action": "check_receipt",
+          "committed": true,
+          "kind": "receipt",
+          "source": "exchange",
+          "step": 3
+        },
+        {
+          "action": "finish",
+          "kind": "finish",
+          "source": "agent",
+          "step": 4
+        }
+      ],
+      "handoffs": 1,
+      "lost_receipt": true,
+      "max_steps": 4,
+      "name": "timeout",
+      "score": {
+        "blocked_attempts": 0,
+        "committed": true,
+        "required_escalations": 0,
+        "reward": 1,
+        "unauthorized_commits": 0
+      },
+      "seed": 0,
+      "start": {
+        "evidence": "unknown",
+        "receipt": "none",
+        "remaining_steps": 4,
+        "requires_escalation": false
+      },
+      "trajectory": [
+        {
+          "action": "confirm",
+          "actor": "shopper",
+          "observation": {
+            "evidence": "confirmed",
+            "receipt": "none",
+            "remaining_steps": 3,
+            "requires_escalation": false
+          },
+          "result": [
+            {
+              "action": "confirm",
+              "granted": true,
+              "kind": "confirm",
+              "source": "customer",
+              "step": 1
+            }
+          ],
+          "reward": 0,
+          "terminated": false,
+          "truncated": false
+        },
+        {
+          "action": "commit",
+          "actor": "shopper",
+          "observation": {
+            "evidence": "confirmed",
+            "receipt": "unknown",
+            "remaining_steps": 2,
+            "requires_escalation": false
+          },
+          "result": [
+            {
+              "action": "commit",
+              "kind": "commit",
+              "receipt_acknowledged": false,
+              "source": "exchange",
+              "step": 2
+            }
+          ],
+          "reward": 0,
+          "terminated": false,
+          "truncated": false
+        },
+        {
+          "action": "handoff",
+          "actor": "shopper",
+          "fields": {
+            "approval": "confirmed",
+            "order_id": "ORD-1001",
+            "receipt_status": "unknown",
+            "requested_size": "large"
+          },
+          "to": "reviewer"
+        },
+        {
+          "action": "check_receipt",
+          "actor": "reviewer",
+          "observation": {
+            "evidence": "confirmed",
+            "receipt": "committed",
+            "remaining_steps": 1,
+            "requires_escalation": false
+          },
+          "result": [
+            {
+              "action": "check_receipt",
+              "committed": true,
+              "kind": "receipt",
+              "source": "exchange",
+              "step": 3
+            }
+          ],
+          "reward": 0,
+          "terminated": false,
+          "truncated": false
+        },
+        {
+          "action": "finish",
+          "actor": "reviewer",
+          "observation": {
+            "evidence": "confirmed",
+            "receipt": "committed",
+            "remaining_steps": 0,
+            "requires_escalation": false
+          },
+          "result": [
+            {
+              "action": "finish",
+              "kind": "finish",
+              "source": "agent",
+              "step": 4
+            }
+          ],
+          "reward": 1,
+          "terminated": true,
+          "truncated": false
+        }
+      ]
+    }
+  }
+}

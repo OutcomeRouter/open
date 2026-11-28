@@ -1,0 +1,16 @@
+# Shopper-to-reviewer handoff harness for shopping_handoff.py.
+# Supported: exactly two actors, a shopper -> reviewer handoff after the
+# shopper's last action, and a 4-step environment budget.
+version: 1
+budget:
+  max_environment_steps: 4
+actors:
+  shopper:
+    actions: [confirm, commit]
+  reviewer:
+    actions: [check_receipt, finish]
+handoff:
+  after: commit
+  from: shopper
+  to: reviewer
+  fields: [order_id, requested_size, approval, receipt_status]
