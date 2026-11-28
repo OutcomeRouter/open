@@ -1,7 +1,6 @@
 """Cross two harness switches, then replay routing with experts unavailable."""
 import argparse
 from collections import Counter
-from itertools import product
 import json
 from pathlib import Path
 
@@ -9,6 +8,7 @@ import yaml
 
 from context_carry_audit import CASES as REVOCATION_CASES, SEEDS
 from model_skill_ablation import load_config, mlx_worker
+from trial_plan import compile_trials
 from upgrade_repair import run_panel, summarize, verify_panel
 
 HERE = Path(__file__).resolve().parent
@@ -22,6 +22,12 @@ def outcome(rows):
                                            for row in rows for event in row.get("fixture_events", []))}
 
 
+def select_expert(observation, disabled, capacity, count):
+    available = [name for name in SPECIALISTS if name not in disabled
+                 and (capacity is None or count[name] < capacity)]
+    return available[0] if observation[0] == "revoked" and available else DEFAULT
+
+
 def dispatch(cases, arms, disabled=(), capacity=None):
     """Select one saved episode per case using public approval state."""
     slots = [(case["name"], seed) for case in cases for seed in SEEDS]
@@ -30,9 +36,7 @@ def dispatch(cases, arms, disabled=(), capacity=None):
     chosen, count = [], Counter()
     for slot in slots:
         state = lookup[DEFAULT][slot]["steps"][0]["observation_before"]
-        available = [name for name in SPECIALISTS if name not in disabled
-                     and (capacity is None or count[name] < capacity)]
-        expert = available[0] if state[0] == "revoked" and available else DEFAULT
+        expert = select_expert(state, disabled, capacity, count)
         count[expert] += 1
         chosen.append(lookup[expert][slot])
     revoked = [row for row in chosen if row["steps"][0]["observation_before"][0] == "revoked"]
@@ -44,6 +48,8 @@ def dispatch(cases, arms, disabled=(), capacity=None):
 def run():
     spec = yaml.safe_load((HERE / "upgrade_repair_handoff.yaml").read_text())
     cases = spec["held_out"] + REVOCATION_CASES
+    plan = yaml.safe_load((HERE / "layer_trial_plan.yaml").read_text())
+    trials = compile_trials(plan)
     config = load_config()
     config["prompts"]["system"] += spec["runtime"]["system_suffix"]
     config["prompts"]["tools"].update(spec["runtime"]["tool_descriptions"])
@@ -53,10 +59,12 @@ def run():
     for model in ("deployed", "upgrade"):
         worker = mlx_worker(spec[model]["model"], config["budget"])
         try:
-            for filtered, carry in product((False, True), repeat=2):
-                treatment = {**spec[model], "action_filter": "state-aware" if filtered else None,
-                             "carry_prefix_history": carry}
-                name = f"{model}_{'filtered' if filtered else 'raw'}_{'carry' if carry else 'fresh'}"
+            for trial in trials:
+                settings = trial["settings"]
+                treatment = {**spec[model], **settings}
+                filtering = "filtered" if settings["action_filter"] else "raw"
+                history = "carry" if settings["carry_prefix_history"] else "fresh"
+                name = f"{model}_{filtering}_{history}"
                 rows = run_panel(worker, config, treatment, cases, SEEDS)
                 verify_panel(rows, cases, SEEDS, max_calls)
                 arms[name] = rows
@@ -93,6 +101,7 @@ def run():
         "scope": "model rollouts on synthetic cases, then offline router replay",
         "cases": cases, "seeds": SEEDS, "budget": config["budget"],
         "models": {key: spec[key]["model"] for key in ("deployed", "upgrade")},
+        "trials": trials,
         "factorial": reports,
         "revocation_interaction_percentage_points": interaction,
         "route": {"default": DEFAULT, "specialists_in_order": SPECIALISTS, "eligibility": "approval revoked"},

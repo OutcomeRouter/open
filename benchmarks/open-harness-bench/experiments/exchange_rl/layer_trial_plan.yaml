@@ -1,0 +1,9 @@
+version: 1
+baseline:
+  action_filter: null
+  carry_prefix_history: false
+edits:
+  carry-history: {carry_prefix_history: true}
+  filter-actions: {action_filter: state-aware}
+interactions:
+  - [carry-history, filter-actions]
