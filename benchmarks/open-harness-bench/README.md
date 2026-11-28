@@ -4,6 +4,20 @@ How do you tell whether a coding agent solved a task or just learned the example
 
 This public [OutcomeRouter](https://outcomerouter.ai) benchmark includes the task, both workers, the scorer, and 539 more tasks. The two demo workers are scripts, so anyone can reproduce the difference without a model account.
 
+## Compare a model upgrade
+
+On six exchange handoff cases with three seeds each, replacing Qwen3-1.7B with Qwen3-4B dropped verified completions from 18 to six. Adding one decoder binding recovered all 12 failures. The comparison gives rollback, the unchanged upgrade, the repair, and the GEPA skill-text search the same starts and action budget. A hand-written policy also completed all 18 episodes.
+
+Replay the held-out verdict from recorded tool actions. Run from `benchmarks/open-harness-bench`. The command needs no models or API keys and should print `release decision: repair_agent`.
+
+```sh
+uv run --python 3.12 --with pyyaml python experiments/exchange_rl/upgrade_repair.py \
+  --replay results/upgrade-repair-handoff.json --out /tmp/ohb-handoff-replay.json
+diff results/upgrade-repair-handoff.json /tmp/ohb-handoff-replay.json
+```
+
+See the [frozen configuration](experiments/exchange_rl/upgrade_repair_handoff.yaml) and [paired traces](results/upgrade-repair-handoff.json). Separate replays test [AppWorld payment order](results/appworld-payment-order-summary.json) and [Terminal-Bench review evidence](results/terminal-stale-review.json) alongside their original scorers.
+
 ## What did the selection step contribute?
 
 Across **90 synthetic tasks**, choosing the first proposal that passed the visible examples produced **46 passes**. Giving the selector one extra test produced **89 passes** on the same final checks. Repeating a published example with the same number of candidate checks kept the score at 46. The fresh test recovered 43 tasks. One ledger task still failed because its extra test asked about an empty ledger, a case both proposals already handled.

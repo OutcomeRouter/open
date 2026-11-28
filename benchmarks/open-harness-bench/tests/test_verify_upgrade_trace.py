@@ -7,7 +7,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "experiments" / "exchange_rl"))
 from environment import Environment  # noqa: E402
-from model_skill_ablation import build_scenario  # noqa: E402
+from exchange_fixture import build_scenario  # noqa: E402
 from verify_upgrade_trace import verify_trace  # noqa: E402
 
 DEMO = ROOT / "results" / "upgrade-repair-demo.json"

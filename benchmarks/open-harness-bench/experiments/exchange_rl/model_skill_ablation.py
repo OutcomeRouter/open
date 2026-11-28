@@ -24,7 +24,10 @@ from pathlib import Path
 import yaml
 
 from environment import ACTIONS, score
-from exchange_fixture import build_scenario, start_episode
+from exchange_fixture import start_episode
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from orbench.harness_layers import resolve_layers
 
 HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "model_skill_ablation.yaml"
@@ -111,21 +114,19 @@ def load_config(path=CONFIG):
     if set(config["prompts"]["tools"]) != set(ACTIONS):
         raise ValueError("prompts.tools must describe exactly the environment ACTIONS")
     bindings = config["bindings"]["agent.instructions"]
-    if len(bindings) != len(set(bindings)) or config["ablate"] not in bindings:
+    artifacts, locked_bindings = resolve_layers(path.parent, config["layers"], config["bindings"])
+    if config["ablate"] not in bindings:
         raise ValueError("The ablated layer must be bound exactly once")
     config["manifest_sha256"] = sha256(manifest).hexdigest()
+    config["locked_bindings"] = locked_bindings
     config["resolved_layers"] = {}
     for name in bindings:
-        layer = config["layers"][name]
+        layer = artifacts[name]
         if layer["kind"] != "skill":
             raise ValueError(f"Instruction binding {name} requires a skill")
-        artifact_path = (path.parent / layer["artifact"]).resolve()
-        if not artifact_path.is_relative_to(path.parent):
-            raise ValueError(f"Layer {name} must be relative to the manifest")
-        artifact = artifact_path.read_bytes()
         config["resolved_layers"][name] = {
-            "target": "agent.instructions", "sha256": sha256(artifact).hexdigest(),
-            "content": artifact.decode().strip(),
+            "target": "agent.instructions", "sha256": layer["digest"].removeprefix("sha256:"),
+            "content": layer["bytes"].decode().strip(),
         }
     return config
 

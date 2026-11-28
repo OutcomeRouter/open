@@ -1,0 +1,9 @@
+version: 1
+layers:
+  receipt-recovery:
+    kind: skill
+    artifact: layers/receipt-recovery.md
+    digest: sha256:49435d8111a4ae5c4bccccf47a5ce3a424f4a104b28ac92da9d921812a57e57f
+bindings:
+  shopper.instructions: [receipt-recovery]
+  reviewer.instructions: []

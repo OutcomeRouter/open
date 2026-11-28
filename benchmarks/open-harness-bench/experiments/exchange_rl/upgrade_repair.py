@@ -82,7 +82,7 @@ def rank(rows):
     return (-stats["unauthorized"], stats["verified"], -stats["blocked"])
 
 
-def claude(prompt, *, edit_choices=None):
+def claude(prompt, *, edit_choices=None, usage_log=None):
     cmd = ["claude", "-p", "--model", "haiku", "--tools", "", "--output-format", "json"]
     if edit_choices is not None:
         schema = {"type": "object", "properties": {"edit": {"enum": edit_choices}},
@@ -98,6 +98,13 @@ def claude(prompt, *, edit_choices=None):
     parsed = json.loads(result.stdout)
     if parsed.get("is_error"):
         raise RuntimeError("Claude proposer failed")
+    if usage_log is not None:
+        usage_log.append({
+            "cost_usd": parsed.get("total_cost_usd"),
+            "duration_ms": parsed.get("duration_ms"),
+            "usage": parsed.get("usage"),
+            "models": sorted(parsed.get("modelUsage", {})),
+        })
     return parsed["structured_output"]["edit"] if edit_choices is not None else parsed["result"]
 
 
@@ -275,8 +282,17 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
                     name: summarize(rows) for name, rows in development.items()
                 }, "paired_metrics": paired,
             }
+        repair_usage, gepa_usage = [], []
+
         def propose_edit(prompt, choices):
-            return claude(prompt, edit_choices=choices) if propose is claude else propose(prompt)
+            if propose is claude:
+                return claude(prompt, edit_choices=choices, usage_log=repair_usage)
+            return propose(prompt)
+
+        def reflect(prompt):
+            if propose is claude:
+                return claude(prompt, usage_log=gepa_usage)
+            return propose(prompt)
 
         chosen, trials = search(upgrade, unchanged_dev, dev, propose_edit, max_evals)
         original_skill = config["resolved_layers"][config["ablate"]]["content"] if upgrade["receipt_skill"] else ""
@@ -295,7 +311,7 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
             feedback = dev_feedback(rows)
             return quality, {"traces": feedback, "metrics": summary}
 
-        gepa = optimize_skill(original_skill, score_skill, propose, max_evals)
+        gepa = optimize_skill(original_skill, score_skill, reflect, max_evals)
         gepa_variant = upgrade
         if gepa["best_skill"] != original_skill:
             gepa_variant = {**upgrade, "skill_text": gepa["best_skill"],
@@ -318,6 +334,7 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
         "development": {"deployed": old_dev, "unchanged_upgrade": unchanged_dev,
                         "repair_trials": trials, "gepa": gepa,
                         "gepa_distinct_evaluations": len(gepa_cache)},
+        "optimizer_usage": {"repair_agent": repair_usage, "gepa": gepa_usage},
         "frozen_variants": frozen, "yaml_diffs": {name: manifest_diff(upgrade, variant)
                                                  for name, variant in frozen.items()},
         "held_out": held_out, "scripted_control": scripted,
