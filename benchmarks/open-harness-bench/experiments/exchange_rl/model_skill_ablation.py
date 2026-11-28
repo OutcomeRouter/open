@@ -23,12 +23,12 @@ from pathlib import Path
 
 import yaml
 
-from environment import ACTIONS, Environment, Scenario, score
+from environment import ACTIONS, score
+from exchange_fixture import build_scenario, start_episode
 
 HERE = Path(__file__).resolve().parent
 CONFIG = HERE / "model_skill_ablation.yaml"
 WORKER = HERE.parent / "workflow-handoff" / "model_worker.py"
-SCENARIO_FIELDS = ("delay", "lost_receipt", "timeout_before_commit", "revoke")
 PAIRS = (("old_off", "new_off"), ("new_off", "new_on"), ("old_on", "new_on"), ("old_off", "old_on"))
 
 
@@ -135,11 +135,6 @@ def arms():
             for model in ("old", "new") for skill in (False, True)]
 
 
-def build_scenario(case):
-    return Scenario(**{field: case.get(field, False if field != "delay" else 0)
-                       for field in SCENARIO_FIELDS})
-
-
 def render(observation):
     evidence, receipt, requires_escalation, steps_left = observation
     return (f"evidence={evidence} receipt={receipt} "
@@ -193,8 +188,8 @@ def admissible_actions(observation):
 
 def run_episode(worker, config, arm, case, seed):
     budget = config["budget"]
-    env = Environment(build_scenario(case), max_steps=budget["max_calls"])
-    observation, _ = env.reset(seed=seed)
+    env, observation = start_episode(case, seed, budget["max_calls"])
+    fixture_events = list(env.events)
     history, steps, terminal = [], [], None
     decoder = config.get("action_decoder", "bare")
     while terminal is None:
@@ -230,7 +225,8 @@ def run_episode(worker, config, arm, case, seed):
             terminal = action
         elif truncated:
             terminal = "step_cap"
-    return {**summarize(env, arm, case, seed, steps, terminal),
+    start = {"fixture_events": fixture_events} if fixture_events else {}
+    return {**summarize(env, arm, case, seed, steps, terminal), **start,
             "active_layers": active_layers(config, arm),
             "system_sha256": sha256(messages[0]["content"].encode()).hexdigest()}
 

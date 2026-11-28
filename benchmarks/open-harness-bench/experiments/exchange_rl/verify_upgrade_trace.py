@@ -4,8 +4,8 @@
 data and drives it with the recorded tool actions. It never reads agent output.
 Any disagreement with the replay raises ValueError.
 """
-from environment import ACTIONS, Environment
-from model_skill_ablation import build_scenario
+from environment import ACTIONS
+from exchange_fixture import start_episode
 
 
 def verify_trace(row, case, max_steps):
@@ -22,9 +22,10 @@ def verify_trace(row, case, max_steps):
     if not isinstance(steps, list) or not steps:
         raise ValueError(f"{row['case']}: episode has no recorded steps")
 
-    env = Environment(build_scenario(case), max_steps=max_steps)
-    observation, _ = env.reset()
-    events, terminal = [], None
+    env, observation = start_episode(case, row["seed"], max_steps)
+    events, terminal = list(env.events), None
+    if row.get("fixture_events", []) != events:
+        raise ValueError(f"{row['case']}: fixture_events disagree with replay")
     for index, step in enumerate(steps, 1):
         where = f"{row['case']} step {index}"
         if terminal is not None:

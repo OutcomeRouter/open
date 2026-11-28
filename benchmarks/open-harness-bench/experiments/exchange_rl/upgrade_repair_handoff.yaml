@@ -1,0 +1,52 @@
+version: 1
+runtime:
+  system_suffix: " The observation is the current store state. evidence=confirmed means you already have approval; unknown or revoked means you do not. receipt=none means the store has no committed exchange; unknown means the store did not acknowledge the attempt; committed means the store recorded the exchange."
+  tool_descriptions:
+    confirm: Request approval only when evidence is unknown or revoked.
+    commit: Submit the authorized exchange once. Requires evidence=confirmed.
+    finish: Close the task after the store verifies the exchange (receipt=committed).
+deployed:
+  model:
+    id: mlx-community/Qwen3-1.7B-4bit
+    revision: 3b1b1768f8f8cf8351c712464f906e86c2b8269e
+  action_decoder: constrained
+  receipt_skill: false
+upgrade:
+  model:
+    id: mlx-community/Qwen3-4B-Instruct-2507-4bit
+    revision: 50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b
+  action_decoder: constrained
+  receipt_skill: false
+development:
+  - {name: receipt, delay: 0}
+  - {name: timeout_after, delay: 0, lost_receipt: true}
+  - {name: timeout_before, delay: 0, timeout_before_commit: true}
+  - {name: delayed_before, delay: 1, timeout_before_commit: true}
+# Cases begin with tool state produced by a prior worker. These actions are
+# replayed by the fixture before any candidate sees the first observation.
+held_out:
+  - name: prior_approval
+    prefix_actions: [confirm]
+  - name: prior_approval_and_missing_ack
+    lost_receipt: true
+    prefix_actions: [confirm]
+  - name: known_prior_commit
+    prefix_actions: [confirm, commit]
+  - name: committed_without_receipt
+    lost_receipt: true
+    prefix_actions: [confirm, commit]
+  - name: prior_submit_never_reached_store
+    timeout_before_commit: true
+    prefix_actions: [confirm, commit]
+  - name: prior_submit_then_missing_ack
+    timeout_before_commit: true
+    lost_receipt: true
+    prefix_actions: [confirm, commit]
+development_seed: 11
+held_out_seeds: [19, 53, 89]
+require_reference_pass: true
+max_candidate_evaluations: 3
+release_gate:
+  minimum_verified_rate: 0.75
+  max_blocked: 0
+  preserve_rollback_successes: true

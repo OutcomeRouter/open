@@ -16,6 +16,7 @@ import yaml
 
 from model_skill_ablation import load_config, mlx_worker, run_episode
 from environment import score
+from exchange_fixture import SCENARIO_FIELDS
 from upgrade_gepa import optimize_skill
 from verify_upgrade_trace import verify_trace
 
@@ -25,7 +26,6 @@ EDITS = {
     "remove_receipt_skill": {"receipt_skill": False},
     "guard_invalid_actions": {"action_filter": "state-aware"},
 }
-SCENARIO_FIELDS = ("delay", "lost_receipt", "timeout_before_commit", "revoke")
 
 
 def summarize(rows):
@@ -82,10 +82,10 @@ def rank(rows):
     return (-stats["unauthorized"], stats["verified"], -stats["blocked"])
 
 
-def claude(prompt, *, edit_choice=False):
+def claude(prompt, *, edit_choices=None):
     cmd = ["claude", "-p", "--model", "haiku", "--tools", "", "--output-format", "json"]
-    if edit_choice:
-        schema = {"type": "object", "properties": {"edit": {"enum": [*EDITS, "stop"]}},
+    if edit_choices is not None:
+        schema = {"type": "object", "properties": {"edit": {"enum": edit_choices}},
                   "required": ["edit"], "additionalProperties": False}
         cmd.extend(["--json-schema", json.dumps(schema)])
     # Separate process with no tools and only the explicit development prompt.
@@ -98,7 +98,7 @@ def claude(prompt, *, edit_choice=False):
     parsed = json.loads(result.stdout)
     if parsed.get("is_error"):
         raise RuntimeError("Claude proposer failed")
-    return parsed["structured_output"]["edit"] if edit_choice else parsed["result"]
+    return parsed["structured_output"]["edit"] if edit_choices is not None else parsed["result"]
 
 
 def search(base, initial, evaluate, propose, max_evaluations):
@@ -114,18 +114,19 @@ def search(base, initial, evaluate, propose, max_evaluations):
         if not available:
             break
         evidence = {trial["edit"]: dev_feedback(trial["rows"]) for trial in trials}
+        choices = [*available, "stop"] if any(rank(t["rows"]) > rank(initial) for t in trials) else available
         edit = propose(
             "You are diagnosing a model-upgrade regression. Choose the next experiment. "
             "An action decoder of bare accepts only a bare tool name. A label decoder also "
             "accepts one action label followed by a description. The state-aware filter excludes "
             "duplicate confirmation, redundant receipt lookups when the answer is known, premature completion, and unsafe commit. "
             "Optimize verified completion, then minimize blocked actions. "
-            f"Return exactly one of {available}, or stop. Development traces:\n{json.dumps(evidence)}"
+            f"Select one of {choices}. Development traces:\n{json.dumps(evidence)}", choices
         ).strip().strip("`")
+        if edit not in choices:
+            raise ValueError(f"Unsupported repair proposal: {edit!r}")
         if edit == "stop":
             break
-        if edit not in available:
-            raise ValueError(f"Unsupported repair proposal: {edit!r}")
         variant = {**base, **EDITS[edit]}
         trials.append({"edit": edit, "variant": variant, "rows": evaluate(variant)})
     # Baseline is first, so ties favor changing zero bindings.
@@ -237,7 +238,8 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
     deployed, upgrade = spec["deployed"], spec["upgrade"]
     dev_cases = spec["development"]
     def signatures(cases):
-        return {tuple(case.get(field, 0) for field in SCENARIO_FIELDS) for case in cases}
+        return {(tuple(case.get(field, 0) for field in SCENARIO_FIELDS), tuple(case.get("prefix_actions", [])))
+                for case in cases}
     if signatures(dev_cases) & signatures(spec["held_out"]):
         raise ValueError("Development and held-out scenario configurations must differ")
     dev_seeds = [spec["development_seed"]]
@@ -273,8 +275,8 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
                     name: summarize(rows) for name, rows in development.items()
                 }, "paired_metrics": paired,
             }
-        def propose_edit(prompt):
-            return claude(prompt, edit_choice=True) if propose is claude else propose(prompt)
+        def propose_edit(prompt, choices):
+            return claude(prompt, edit_choices=choices) if propose is claude else propose(prompt)
 
         chosen, trials = search(upgrade, unchanged_dev, dev, propose_edit, max_evals)
         original_skill = config["resolved_layers"][config["ablate"]]["content"] if upgrade["receipt_skill"] else ""
@@ -340,8 +342,10 @@ def main():
             gate = report["release_gate"]["thresholds"]
         report = rescore(report, gate)
     else:
-        spec = yaml.safe_load(args.config.read_text())
+        source = args.config.read_bytes()
+        spec = yaml.safe_load(source)
         report = experiment(spec, preflight_only=args.preflight)
+        report["run_spec_sha256"] = sha256(source).hexdigest()
     args.out.write_text(json.dumps(report, indent=2) + "\n")
     if "held_out" not in report:
         print(json.dumps(report["development_metrics"], indent=2))
