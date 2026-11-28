@@ -1,0 +1,23 @@
+# Routing spec for the exchange demo, loaded by load_swarm in layer_interaction_audit.py.
+# workers: treatment settings, each defined once. Names are arm names
+#   <model>_<filtered|raw>_<carry|fresh>, and each name must agree with its settings.
+#   Models resolve through upgrade_repair_handoff.yaml.
+# pools: named populations of one worker. Any pool name is allowed, and several pools
+#   may share a worker. replicas is a positive integer and describes population only.
+# route: pool names only. Lost replicas and dispatch quotas belong to run cases, not here.
+version: 2
+workers:
+  upgrade_filtered_carry: {model: upgrade, action_filter: state-aware, carry_prefix_history: true}
+  upgrade_filtered_fresh: {model: upgrade, action_filter: state-aware, carry_prefix_history: false}
+  deployed_filtered_fresh: {model: deployed, action_filter: state-aware, carry_prefix_history: false}
+pools:
+  upgrade_filtered_carry: {worker: upgrade_filtered_carry, replicas: 1}
+  upgrade_filtered_fresh: {worker: upgrade_filtered_fresh, replicas: 1}
+  deployed_filtered_fresh: {worker: deployed_filtered_fresh, replicas: 1}
+route:
+  # Used when the starting approval is not revoked.
+  default: upgrade_filtered_carry
+  # Tried in order when the starting approval is revoked; the first available one wins.
+  revoked_specialists:
+    - upgrade_filtered_fresh
+    - deployed_filtered_fresh

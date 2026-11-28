@@ -15,29 +15,33 @@ import yaml
 
 from context_carry_audit import CASES as REVOCATION_CASES, SEEDS
 from exchange_fixture import start_episode
-from layer_interaction_audit import DEFAULT, SPECIALISTS, outcome, select_expert
+from layer_interaction_audit import (DEFAULT, SPECIALISTS, SWARM, check_handoff, disabled_pools, down,
+                                     make_scenario, outcome, select_expert)
 from model_skill_ablation import load_config, mlx_worker
 from upgrade_repair import run_panel, verify_panel
 
 HERE = Path(__file__).resolve().parent
 MAX_CALLS = 8
 STATES = {
-    "both_available": ((), None),
-    "primary_unavailable": ((SPECIALISTS[0],), None),
-    "primary_unavailable_reserve_capacity_six": ((SPECIALISTS[0],), 6),
+    "both_available": make_scenario(),
+    "primary_unavailable": make_scenario(down(SPECIALISTS[0])),
+    "primary_unavailable_reserve_capacity_six": make_scenario(down(SPECIALISTS[0]), capacity=6),
 }
 CHECK_FIELDS = ("disabled", "specialist_capacity", "all_cases", "revoked_cases", "expert_episodes")
 
 
 def treatment(spec, arm):
-    # Arm names are "<model>_<filtered|raw>_<carry|fresh>", as built in layer_interaction_audit.run.
-    model, filtering, history = arm.split("_")
-    return {**spec[model], "action_filter": "state-aware" if filtering == "filtered" else None,
-            "carry_prefix_history": history == "carry"}
+    """Live settings for a routed worker, read from swarm_routing.yaml."""
+    if arm not in SWARM.workers:
+        raise ValueError(f"Unknown worker {arm!r}; declared workers are {sorted(SWARM.workers)}")
+    settings = SWARM.workers[arm]
+    return {**spec[settings["model"]], "action_filter": settings["action_filter"],
+            "carry_prefix_history": settings["carry_prefix_history"]}
 
 
 def run():
     spec = yaml.safe_load((HERE / "upgrade_repair_handoff.yaml").read_text())
+    check_handoff(SWARM, spec)
     cases = spec["held_out"] + REVOCATION_CASES
     config = load_config()
     config["prompts"]["system"] += spec["runtime"]["system_suffix"]
@@ -45,30 +49,31 @@ def run():
     config["budget"]["max_calls"] = MAX_CALLS
     workers = {}
 
-    def worker_for(arm):
-        model = arm.split("_")[0]
+    def worker_for(pool):
+        model = SWARM.workers[SWARM.pools[pool]["worker"]]["model"]
         if model not in workers:
             workers[model] = mlx_worker(spec[model]["model"], config["budget"])
         return workers[model]
 
     try:
         states = {}
-        for state, (disabled, capacity) in STATES.items():
+        for state, scenario in STATES.items():
             count, rows, replayed = Counter(), [], 0
             for case in cases:
                 for seed in SEEDS:
                     _, observation = start_episode(case, seed, MAX_CALLS)
-                    expert = select_expert(observation, disabled, capacity, count)
+                    expert = select_expert(observation, SWARM, scenario, count)
                     count[expert] += 1
-                    slot = run_panel(worker_for(expert), config, treatment(spec, expert),
-                                     [case], [seed])
+                    slot = run_panel(worker_for(expert), config,
+                                     treatment(spec, SWARM.pools[expert]["worker"]), [case], [seed])
                     verify_panel(slot, [case], [seed], MAX_CALLS)
                     if slot[0]["steps"][0]["observation_before"] != list(observation):
                         raise ValueError(f"Starting observation changed for {case['name']} seed {seed}")
                     replayed += 1
                     rows.append(slot[0])
             revoked = [row for row in rows if row["steps"][0]["observation_before"][0] == "revoked"]
-            states[state] = {"disabled": list(disabled), "specialist_capacity": capacity,
+            states[state] = {"disabled": disabled_pools(SWARM, scenario),
+                             "specialist_capacity": scenario.capacity,
                              "all_cases": outcome(rows), "revoked_cases": outcome(revoked),
                              "expert_episodes": dict(count), "replays_verified": replayed,
                              "charges_usd": 0}

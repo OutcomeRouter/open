@@ -1,0 +1,177 @@
+{
+  "label": "PLANNING ONLY for the abstract workload; measured part reads existing outcomes",
+  "model_ids": {
+    "deployed": {
+      "id": "mlx-community/Qwen3-1.7B-4bit",
+      "revision": "3b1b1768f8f8cf8351c712464f906e86c2b8269e"
+    },
+    "upgrade": {
+      "id": "mlx-community/Qwen3-4B-Instruct-2507-4bit",
+      "revision": "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b"
+    }
+  },
+  "sources": {
+    "trial_plan.py": "ebf1868fa551a66d779fef3931ccb7b44efed6180c1c6547fc2f6a34b771adeb",
+    "layer-interaction-audit.json": "8307a9a39e98526008e440bf7cf1f1a40de80feb44555c7c32cf175fc4b794f2",
+    "sparse_search_demo.py": "22c48d9b112de356acd769ff4957e3a481c154354b6fc05fad46b55048b65b6c"
+  },
+  "measured_panel": {
+    "deployed": {
+      "singles_only": {
+        "candidates": 3,
+        "measured": [
+          {
+            "edits": [],
+            "arm": "deployed_raw_carry",
+            "fix": false
+          },
+          {
+            "edits": [
+              "drop-prefix-history"
+            ],
+            "arm": "deployed_raw_fresh",
+            "fix": false
+          },
+          {
+            "edits": [
+              "filter-actions"
+            ],
+            "arm": "deployed_filtered_carry",
+            "fix": false
+          }
+        ],
+        "unmeasured": 0,
+        "fixes": []
+      },
+      "singles_plus_declared_pair": {
+        "candidates": 4,
+        "measured": [
+          {
+            "edits": [],
+            "arm": "deployed_raw_carry",
+            "fix": false
+          },
+          {
+            "edits": [
+              "drop-prefix-history"
+            ],
+            "arm": "deployed_raw_fresh",
+            "fix": false
+          },
+          {
+            "edits": [
+              "filter-actions"
+            ],
+            "arm": "deployed_filtered_carry",
+            "fix": false
+          },
+          {
+            "edits": [
+              "drop-prefix-history",
+              "filter-actions"
+            ],
+            "arm": "deployed_filtered_fresh",
+            "fix": true
+          }
+        ],
+        "unmeasured": 0,
+        "fixes": [
+          [
+            "drop-prefix-history",
+            "filter-actions"
+          ]
+        ]
+      }
+    },
+    "upgrade": {
+      "singles_only": {
+        "candidates": 3,
+        "measured": [
+          {
+            "edits": [],
+            "arm": "upgrade_raw_carry",
+            "fix": false
+          },
+          {
+            "edits": [
+              "drop-prefix-history"
+            ],
+            "arm": "upgrade_raw_fresh",
+            "fix": false
+          },
+          {
+            "edits": [
+              "filter-actions"
+            ],
+            "arm": "upgrade_filtered_carry",
+            "fix": false
+          }
+        ],
+        "unmeasured": 0,
+        "fixes": []
+      },
+      "singles_plus_declared_pair": {
+        "candidates": 4,
+        "measured": [
+          {
+            "edits": [],
+            "arm": "upgrade_raw_carry",
+            "fix": false
+          },
+          {
+            "edits": [
+              "drop-prefix-history"
+            ],
+            "arm": "upgrade_raw_fresh",
+            "fix": false
+          },
+          {
+            "edits": [
+              "filter-actions"
+            ],
+            "arm": "upgrade_filtered_carry",
+            "fix": false
+          },
+          {
+            "edits": [
+              "drop-prefix-history",
+              "filter-actions"
+            ],
+            "arm": "upgrade_filtered_fresh",
+            "fix": true
+          }
+        ],
+        "unmeasured": 0,
+        "fixes": [
+          [
+            "drop-prefix-history",
+            "filter-actions"
+          ]
+        ]
+      }
+    }
+  },
+  "abstract_workload": {
+    "declared": {
+      "declared_edges": 8,
+      "candidates_including_baseline": 73,
+      "max_edits_per_candidate": 2,
+      "candidate_list_sha256": "e9d19af0b9ba4ce9d7be89088754191ef34411dc46d4698c51f239650c087e8d"
+    },
+    "declared_without_measured_edge": {
+      "declared_edges": 7,
+      "candidates_including_baseline": 72,
+      "max_edits_per_candidate": 2,
+      "candidate_list_sha256": "a3a6baf1ace9c4838d7468e4f289a52f650db39ec4c000d7f2d0579ea36db3c8"
+    },
+    "exhaustive": {
+      "declared_edges": 2016,
+      "candidates_including_baseline": 2081,
+      "max_edits_per_candidate": 2,
+      "candidate_list_sha256": "573e6b1c71b2998553f5e24a68075bb7f80b05e4eef8b684cf0d8b34ddca819e"
+    },
+    "edits": 64
+  },
+  "rollouts_executed": 0,
+  "multi_edit_fixes": "open: candidates compile at most 2 edits; 3+ edit fixes are not searched"
+}

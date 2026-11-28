@@ -1,0 +1,47 @@
+# Frozen-candidate release review for the AcmeCorp approval revision fixture.
+# Executed by release_review.py, which calls revision.trial unchanged. Fixture only; no LLM.
+schema_version: 1
+claim_scope: "fixture-only: revision.py edits, orders and boundary costs; no LLM; not a claim about a live deployment"
+
+cases:
+  edits: [tighten, loosen, unrelated]       # keys of revision.EDITS
+  costs: [100, 101, 200, 201, 300, 301]     # boundaries around the 200 and 300 limits
+
+panels:
+  development:
+    orders:
+      - {order: "edit read handoff apply", schedule: before_read}
+      - {order: "read edit handoff apply", schedule: between_read_handoff}
+      - {order: "read handoff apply edit", schedule: after_apply}
+  holdout:
+    orders:
+      - {order: "read handoff edit apply", schedule: between_handoff_apply}
+
+# The adapter resolves operator.approval_check to an existing AgentScope strategy.
+variants:
+  snapshot:
+    role: candidate
+    bindings: {operator.approval_check: snapshot}
+  recheck_at_handoff:
+    role: candidate
+    bindings: {operator.approval_check: recheck_at_handoff}
+  current_rule:
+    role: candidate
+    bindings: {operator.approval_check: current_rule}
+  ask_on_edit:
+    role: control
+    bindings: {operator.approval_check: ask_on_edit}
+  current_chat:
+    role: control
+    bindings: {operator.approval_check: current_chat}
+
+baseline: snapshot   # reference for paired outcomes
+
+selection:
+  split: development
+  rank_by: [unauthorized, unnecessary_holds, owner_rechecks]   # ascending
+  tie_break: declaration_order   # order of the variants list above
+
+gate:
+  split: holdout
+  max: {unauthorized: 0, unnecessary_holds: 0, owner_rechecks: 0}
