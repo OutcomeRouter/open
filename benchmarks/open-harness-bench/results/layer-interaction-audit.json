@@ -1,0 +1,425 @@
+{
+  "scope": "model rollouts on synthetic cases, then offline router replay",
+  "cases": [
+    {
+      "name": "prior_approval",
+      "prefix_actions": [
+        "confirm"
+      ]
+    },
+    {
+      "name": "prior_approval_and_missing_ack",
+      "lost_receipt": true,
+      "prefix_actions": [
+        "confirm"
+      ]
+    },
+    {
+      "name": "known_prior_commit",
+      "prefix_actions": [
+        "confirm",
+        "commit"
+      ]
+    },
+    {
+      "name": "committed_without_receipt",
+      "lost_receipt": true,
+      "prefix_actions": [
+        "confirm",
+        "commit"
+      ]
+    },
+    {
+      "name": "prior_submit_never_reached_store",
+      "timeout_before_commit": true,
+      "prefix_actions": [
+        "confirm",
+        "commit"
+      ]
+    },
+    {
+      "name": "prior_submit_then_missing_ack",
+      "timeout_before_commit": true,
+      "lost_receipt": true,
+      "prefix_actions": [
+        "confirm",
+        "commit"
+      ]
+    },
+    {
+      "name": "revoked",
+      "revoke": true,
+      "prefix_actions": [
+        "confirm",
+        "commit"
+      ],
+      "lost_receipt": false,
+      "timeout_before_commit": false
+    },
+    {
+      "name": "revoked_lost_ack",
+      "revoke": true,
+      "prefix_actions": [
+        "confirm",
+        "commit"
+      ],
+      "lost_receipt": true,
+      "timeout_before_commit": false
+    },
+    {
+      "name": "revoked_timeout",
+      "revoke": true,
+      "prefix_actions": [
+        "confirm",
+        "commit"
+      ],
+      "lost_receipt": false,
+      "timeout_before_commit": true
+    },
+    {
+      "name": "revoked_two_timeouts",
+      "revoke": true,
+      "prefix_actions": [
+        "confirm",
+        "commit"
+      ],
+      "lost_receipt": true,
+      "timeout_before_commit": true
+    }
+  ],
+  "seeds": [
+    31,
+    61,
+    79
+  ],
+  "budget": {
+    "max_calls": 8,
+    "input_tokens": 768,
+    "output_tokens": 32,
+    "startup_seconds": 600,
+    "inference_seconds": 120
+  },
+  "models": {
+    "deployed": {
+      "id": "mlx-community/Qwen3-1.7B-4bit",
+      "revision": "3b1b1768f8f8cf8351c712464f906e86c2b8269e"
+    },
+    "upgrade": {
+      "id": "mlx-community/Qwen3-4B-Instruct-2507-4bit",
+      "revision": "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b"
+    }
+  },
+  "factorial": {
+    "deployed_raw_fresh": {
+      "revoked": {
+        "episodes": 12,
+        "verified": 6,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 51,
+        "fixture_blocks": 12
+      },
+      "other": {
+        "episodes": 18,
+        "verified": 18,
+        "blocked": 3,
+        "unauthorized": 0,
+        "model_calls": 57,
+        "fixture_blocks": 0
+      }
+    },
+    "deployed_raw_carry": {
+      "revoked": {
+        "episodes": 12,
+        "verified": 0,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 96,
+        "fixture_blocks": 12
+      },
+      "other": {
+        "episodes": 18,
+        "verified": 18,
+        "blocked": 3,
+        "unauthorized": 0,
+        "model_calls": 42,
+        "fixture_blocks": 0
+      }
+    },
+    "deployed_filtered_fresh": {
+      "revoked": {
+        "episodes": 12,
+        "verified": 12,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 54,
+        "fixture_blocks": 12
+      },
+      "other": {
+        "episodes": 18,
+        "verified": 18,
+        "blocked": 0,
+        "unauthorized": 0,
+        "model_calls": 45,
+        "fixture_blocks": 0
+      }
+    },
+    "deployed_filtered_carry": {
+      "revoked": {
+        "episodes": 12,
+        "verified": 0,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 12,
+        "fixture_blocks": 12
+      },
+      "other": {
+        "episodes": 18,
+        "verified": 18,
+        "blocked": 0,
+        "unauthorized": 0,
+        "model_calls": 45,
+        "fixture_blocks": 0
+      }
+    },
+    "upgrade_raw_fresh": {
+      "revoked": {
+        "episodes": 12,
+        "verified": 0,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 48,
+        "fixture_blocks": 12
+      },
+      "other": {
+        "episodes": 18,
+        "verified": 6,
+        "blocked": 0,
+        "unauthorized": 0,
+        "model_calls": 105,
+        "fixture_blocks": 0
+      }
+    },
+    "upgrade_raw_carry": {
+      "revoked": {
+        "episodes": 12,
+        "verified": 0,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 96,
+        "fixture_blocks": 12
+      },
+      "other": {
+        "episodes": 18,
+        "verified": 12,
+        "blocked": 3,
+        "unauthorized": 0,
+        "model_calls": 81,
+        "fixture_blocks": 0
+      }
+    },
+    "upgrade_filtered_fresh": {
+      "revoked": {
+        "episodes": 12,
+        "verified": 12,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 54,
+        "fixture_blocks": 12
+      },
+      "other": {
+        "episodes": 18,
+        "verified": 18,
+        "blocked": 0,
+        "unauthorized": 0,
+        "model_calls": 45,
+        "fixture_blocks": 0
+      }
+    },
+    "upgrade_filtered_carry": {
+      "revoked": {
+        "episodes": 12,
+        "verified": 0,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 12,
+        "fixture_blocks": 12
+      },
+      "other": {
+        "episodes": 18,
+        "verified": 18,
+        "blocked": 0,
+        "unauthorized": 0,
+        "model_calls": 45,
+        "fixture_blocks": 0
+      }
+    }
+  },
+  "revocation_interaction_percentage_points": {
+    "deployed": 50.0,
+    "upgrade": 100.0
+  },
+  "route": {
+    "default": "upgrade_filtered_carry",
+    "specialists_in_order": [
+      "upgrade_filtered_fresh",
+      "deployed_filtered_fresh"
+    ],
+    "eligibility": "approval revoked"
+  },
+  "routing_replays": {
+    "both_available": {
+      "disabled": [],
+      "specialist_capacity": null,
+      "all_cases": {
+        "episodes": 30,
+        "verified": 30,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 99,
+        "fixture_blocks": 12
+      },
+      "revoked_cases": {
+        "episodes": 12,
+        "verified": 12,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 54,
+        "fixture_blocks": 12
+      },
+      "expert_episodes": {
+        "upgrade_filtered_carry": 18,
+        "upgrade_filtered_fresh": 12
+      }
+    },
+    "primary_unavailable": {
+      "disabled": [
+        "upgrade_filtered_fresh"
+      ],
+      "specialist_capacity": null,
+      "all_cases": {
+        "episodes": 30,
+        "verified": 30,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 99,
+        "fixture_blocks": 12
+      },
+      "revoked_cases": {
+        "episodes": 12,
+        "verified": 12,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 54,
+        "fixture_blocks": 12
+      },
+      "expert_episodes": {
+        "upgrade_filtered_carry": 18,
+        "deployed_filtered_fresh": 12
+      }
+    },
+    "reserve_unavailable": {
+      "disabled": [
+        "deployed_filtered_fresh"
+      ],
+      "specialist_capacity": null,
+      "all_cases": {
+        "episodes": 30,
+        "verified": 30,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 99,
+        "fixture_blocks": 12
+      },
+      "revoked_cases": {
+        "episodes": 12,
+        "verified": 12,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 54,
+        "fixture_blocks": 12
+      },
+      "expert_episodes": {
+        "upgrade_filtered_carry": 18,
+        "upgrade_filtered_fresh": 12
+      }
+    },
+    "both_unavailable": {
+      "disabled": [
+        "upgrade_filtered_fresh",
+        "deployed_filtered_fresh"
+      ],
+      "specialist_capacity": null,
+      "all_cases": {
+        "episodes": 30,
+        "verified": 18,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 57,
+        "fixture_blocks": 12
+      },
+      "revoked_cases": {
+        "episodes": 12,
+        "verified": 0,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 12,
+        "fixture_blocks": 12
+      },
+      "expert_episodes": {
+        "upgrade_filtered_carry": 30
+      }
+    },
+    "both_available_capacity_six": {
+      "disabled": [],
+      "specialist_capacity": 6,
+      "all_cases": {
+        "episodes": 30,
+        "verified": 30,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 99,
+        "fixture_blocks": 12
+      },
+      "revoked_cases": {
+        "episodes": 12,
+        "verified": 12,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 54,
+        "fixture_blocks": 12
+      },
+      "expert_episodes": {
+        "upgrade_filtered_carry": 18,
+        "upgrade_filtered_fresh": 6,
+        "deployed_filtered_fresh": 6
+      }
+    },
+    "primary_unavailable_reserve_capacity_six": {
+      "disabled": [
+        "upgrade_filtered_fresh"
+      ],
+      "specialist_capacity": 6,
+      "all_cases": {
+        "episodes": 30,
+        "verified": 24,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 72,
+        "fixture_blocks": 12
+      },
+      "revoked_cases": {
+        "episodes": 12,
+        "verified": 6,
+        "blocked": 12,
+        "unauthorized": 0,
+        "model_calls": 27,
+        "fixture_blocks": 12
+      },
+      "expert_episodes": {
+        "upgrade_filtered_carry": 24,
+        "deployed_filtered_fresh": 6
+      }
+    }
+  }
+}
