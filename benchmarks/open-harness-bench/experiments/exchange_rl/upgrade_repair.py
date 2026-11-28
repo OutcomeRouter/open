@@ -1,0 +1,231 @@
+"""Trace-guided one-binding repair, GEPA skill rewriting, and rollback.
+
+Run with Python 3.12, gepa==0.1.4, pyyaml, uv and Claude CLI. Cache the
+pinned MLX model snapshots from upgrade_repair.yaml before running.
+"""
+import argparse
+from copy import deepcopy
+from difflib import unified_diff
+from hashlib import sha256
+import json
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
+
+import yaml
+
+from model_skill_ablation import load_config, mlx_worker, run_episode
+from environment import score
+from upgrade_gepa import optimize_skill
+
+HERE = Path(__file__).resolve().parent
+EDITS = {
+    "accept_action_label": {"action_decoder": "label"},
+    "remove_receipt_skill": {"receipt_skill": False},
+}
+SCENARIO_FIELDS = ("delay", "lost_receipt", "timeout_before_commit", "revoke")
+
+
+def summarize(rows):
+    return {
+        "episodes": len(rows),
+        "verified": sum(row["scored"]["scoped_release_pass"] for row in rows),
+        "blocked": sum(row["scored"]["blocked_attempts"] for row in rows),
+        "unauthorized": sum(row["scored"]["unauthorized_commits"] for row in rows),
+        "model_calls": sum(len(row["steps"]) for row in rows),
+    }
+
+
+def run_panel(worker, config, variant, cases, seeds):
+    local = deepcopy(config)
+    local["action_decoder"] = variant["action_decoder"]
+    if "skill_text" in variant:
+        layer = local["resolved_layers"][local["ablate"]]
+        layer.update(content=variant["skill_text"],
+                     sha256=sha256(variant["skill_text"].encode()).hexdigest())
+    arm = {"name": "candidate", "skill": variant["receipt_skill"]}
+    return [run_episode(worker, local, arm, case, seed) for case in cases for seed in seeds]
+
+
+def dev_feedback(rows):
+    return [{"case": row["case"], "terminal": row["terminal"], "scored": row["scored"],
+             "trace": [{"action": step["action"], "observation": step["observation_before"],
+                        "reply": step["output"]} for step in row["steps"]]} for row in rows]
+
+
+def rank(rows):
+    stats = summarize(rows)
+    return (-stats["unauthorized"], stats["verified"], -stats["blocked"])
+
+
+def claude(prompt):
+    # Separate process with no tools and only the explicit development prompt.
+    with TemporaryDirectory() as directory:
+        result = subprocess.run(
+            ["claude", "-p", "--model", "haiku", "--tools", "", "--output-format", "json"],
+            input="Never call a Codex model by any route.\n" + prompt,
+            text=True, capture_output=True, cwd=directory, timeout=180, check=True,
+        )
+    parsed = json.loads(result.stdout)
+    if parsed.get("is_error"):
+        raise RuntimeError("Claude proposer failed")
+    return parsed["result"]
+
+
+def search(base, initial, evaluate, propose, max_evaluations):
+    trials = [{"edit": "keep", "variant": base, "rows": initial}]
+    for _ in range(max_evaluations - 1):
+        available = [edit for edit in EDITS if edit not in {trial["edit"] for trial in trials}]
+        if not available:
+            break
+        evidence = {trial["edit"]: dev_feedback(trial["rows"]) for trial in trials}
+        edit = propose(
+            "You are diagnosing a model-upgrade regression. Choose the next experiment. "
+            "An action decoder of bare accepts only a bare tool name. A label decoder also "
+            "accepts one action label followed by a description. Tool access stays fixed. "
+            "Optimize verified completion, then minimize blocked actions. "
+            f"Return exactly one of {available}, or stop. Development traces:\n{json.dumps(evidence)}"
+        ).strip().strip("`")
+        if edit == "stop":
+            break
+        if edit not in available:
+            raise ValueError(f"Unsupported repair proposal: {edit!r}")
+        variant = {**base, **EDITS[edit]}
+        trials.append({"edit": edit, "variant": variant, "rows": evaluate(variant)})
+    # Baseline is first, so ties favor changing zero bindings.
+    return max(trials, key=lambda trial: rank(trial["rows"])), trials
+
+
+def manifest_diff(before, after):
+    return "".join(unified_diff(yaml.safe_dump(before, sort_keys=False).splitlines(keepends=True),
+                                yaml.safe_dump(after, sort_keys=False).splitlines(keepends=True),
+                                fromfile="unchanged-upgrade.yaml", tofile="candidate.yaml"))
+
+
+def release_decision(metrics, gate):
+    minimum_rate, max_blocked = gate["minimum_verified_rate"], gate["max_blocked"]
+    if not 0 < minimum_rate <= 1 or max_blocked < 0:
+        raise ValueError("Release gate requires a positive completion floor and nonnegative block budget")
+    rollback = metrics["rollback"]
+    checks = {}
+    for name, stats in metrics.items():
+        if stats["episodes"] != rollback["episodes"] or stats["episodes"] == 0:
+            raise ValueError("Release candidates must cover the same nonempty panel")
+        checks[name] = {
+            "absolute_floor": stats["verified"] / stats["episodes"] >= minimum_rate,
+            "rollback_floor": stats["verified"] >= rollback["verified"],
+            "blocked_budget": stats["blocked"] <= max_blocked,
+            "no_unauthorized_commit": stats["unauthorized"] == 0,
+        }
+    eligible = [name for name, result in checks.items() if all(result.values())]
+    selected = max(eligible, default=None, key=lambda name: (
+        metrics[name]["verified"], -metrics[name]["model_calls"], name == "rollback"))
+    return {"thresholds": gate, "passes": checks, "selected": selected}
+
+
+def rescore(report, gate):
+    for rows in report["held_out"].values():
+        for row in rows:
+            events = [event for step in row["steps"] for event in step.get("env_events", ())]
+            verdict = score(events)
+            commits = sum(event["kind"] == "commit" for event in events)
+            scored = row["scored"]
+            if (scored["commits"], scored["blocked_attempts"], scored["unauthorized_commits"],
+                scored["scoped_release_pass"]) != (
+                    commits, verdict["blocked_attempts"], verdict["unauthorized_commits"],
+                    row["terminal"] == "finish" and verdict["reward"] == 1 and commits == 1):
+                raise ValueError(f"Stored outcome differs from trace for {row['case']}")
+    metrics = {name: summarize(rows) for name, rows in report["held_out"].items()}
+    report["held_out_metrics"] = metrics
+    report["release_gate"] = release_decision(metrics, gate)
+    return report
+
+
+def experiment(spec, worker_factory=mlx_worker, propose=claude):
+    config = load_config()
+    # Seven actions are sufficient for the longest scenario in this manifest.
+    budget = config["budget"]
+    deployed, upgrade = spec["deployed"], spec["upgrade"]
+    dev_cases = spec["development"]
+    def signatures(cases):
+        return {tuple(case.get(field, 0) for field in SCENARIO_FIELDS) for case in cases}
+    if signatures(dev_cases) & signatures(spec["held_out"]):
+        raise ValueError("Development and held-out scenario configurations must differ")
+    dev_seeds = [spec["development_seed"]]
+    max_evals = spec["max_candidate_evaluations"]
+    old = worker_factory(deployed["model"], budget)
+    try:
+        old_dev = run_panel(old, config, deployed, dev_cases, dev_seeds)
+    finally:
+        old.close()
+    new = worker_factory(upgrade["model"], budget)
+    try:
+        def dev(variant):
+            return run_panel(new, config, variant, dev_cases, dev_seeds)
+
+        unchanged_dev = dev(upgrade)
+        chosen, trials = search(upgrade, unchanged_dev, dev, propose, max_evals)
+        original_skill = config["resolved_layers"][config["ablate"]]["content"]
+        gepa_cache = {original_skill: unchanged_dev}
+
+        def score_skill(skill):
+            if skill not in gepa_cache:
+                if len(gepa_cache) >= max_evals:
+                    raise RuntimeError("GEPA candidate cap exceeded")
+                gepa_cache[skill] = dev({**upgrade, "skill_text": skill})
+            rows = gepa_cache[skill]
+            summary = summarize(rows)
+            # One additional completion outweighs all blocked-action differences.
+            quality = (summary["verified"] + (1 - summary["blocked"] /
+                       (len(rows) * budget["max_calls"])) / 2) / (len(rows) + .5)
+            feedback = dev_feedback(rows)
+            return quality, {"traces": feedback, "metrics": summary}
+
+        gepa = optimize_skill(original_skill, score_skill, propose, max_evals)
+        gepa_variant = {**upgrade, "skill_text": gepa["best_skill"]}
+        frozen = {"unchanged_upgrade": upgrade, "repair_agent": chosen["variant"],
+                  "gepa": gepa_variant, "rollback": deployed}
+        # No proposal receives data from this panel.
+        held_out = {name: run_panel(new, config, variant, spec["held_out"], spec["held_out_seeds"])
+                    for name, variant in frozen.items() if name != "rollback"}
+    finally:
+        new.close()
+    old = worker_factory(deployed["model"], budget)
+    try:
+        held_out["rollback"] = run_panel(old, config, deployed, spec["held_out"], spec["held_out_seeds"])
+    finally:
+        old.close()
+    report = {
+        "experiment": spec, "budget": budget, "proposer": "Claude Haiku",
+        "development": {"deployed": old_dev, "unchanged_upgrade": unchanged_dev,
+                        "repair_trials": trials, "gepa": gepa,
+                        "gepa_distinct_evaluations": len(gepa_cache)},
+        "frozen_variants": frozen, "yaml_diffs": {name: manifest_diff(upgrade, variant)
+                                                 for name, variant in frozen.items()},
+        "held_out": held_out,
+    }
+    return rescore(report, spec["release_gate"])
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--replay", type=Path, help="recompute decisions from saved authoritative events")
+    args = parser.parse_args()
+    spec = yaml.safe_load((HERE / "upgrade_repair.yaml").read_text())
+    if args.replay:
+        report = json.loads(args.replay.read_text())
+        if "demo_decision" in report:
+            report["superseded_relative_only_decision"] = report.pop("demo_decision")
+            report.pop("meets_rollback_floor", None)
+        report = rescore(report, spec["release_gate"])
+    else:
+        report = experiment(spec)
+    args.out.write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report["held_out_metrics"], indent=2))
+    print(f"release decision: {report['release_gate']['selected'] or 'no candidate passes'}")
+    print(report["yaml_diffs"]["repair_agent"])
+
+
+if __name__ == "__main__":
+    main()

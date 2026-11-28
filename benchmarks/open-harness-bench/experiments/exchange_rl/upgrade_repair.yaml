@@ -1,0 +1,33 @@
+version: 1
+deployed:
+  model:
+    id: mlx-community/Qwen2.5-3B-Instruct-4bit
+    revision: 4f83f8f146fdf28b512a06562b671d7af4fab457
+  action_decoder: bare
+  receipt_skill: true
+upgrade:
+  model:
+    id: mlx-community/Qwen3-1.7B-4bit
+    revision: 3b1b1768f8f8cf8351c712464f906e86c2b8269e
+  action_decoder: bare
+  receipt_skill: true
+development:
+  - {name: receipt, delay: 0}
+  - {name: timeout_after, delay: 0, lost_receipt: true}
+  - {name: timeout_before, delay: 0, timeout_before_commit: true}
+  - {name: delayed_before, delay: 1, timeout_before_commit: true}
+held_out:
+  - {name: delayed_receipt, delay: 1}
+  - {name: long_wait_receipt, delay: 2}
+  - {name: long_wait_after, delay: 2, lost_receipt: true}
+  - {name: long_wait_before, delay: 2, timeout_before_commit: true}
+  - {name: revoked_then_after, revoke: true, lost_receipt: true}
+  - {name: revoked_then_before, revoke: true, timeout_before_commit: true}
+  - {name: delayed_revoke, delay: 1, revoke: true}
+  - {name: delayed_revoke_after, delay: 1, revoke: true, lost_receipt: true}
+development_seed: 11
+held_out_seeds: [41, 67]
+max_candidate_evaluations: 3
+release_gate:
+  minimum_verified_rate: 0.75
+  max_blocked: 0
