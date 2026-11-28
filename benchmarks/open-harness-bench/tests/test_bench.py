@@ -61,5 +61,39 @@ class SandboxSelection(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "only the local sandbox"):
             oe.suite(str(tmp), "demo-good")
 
+class AgentTimeout(unittest.TestCase):
+    """An agent deadline miss is scored INCORRECT, so the sample stays in the paired denominator. No model calls."""
+
+    def _spec(self):
+        return orc.load_spec(str(ROOT / "examples/fizzbuzz/spec.toml"))
+
+    def test_solver_records_timeout_and_scores_incorrect(self):
+        import asyncio
+        from types import SimpleNamespace
+        from unittest import mock
+        from inspect_ai.scorer import INCORRECT
+
+        class FakeSandbox:
+            async def write_file(self, *a, **k):
+                return None
+
+            async def exec(self, cmd, **k):
+                if cmd == ["pwd"]:
+                    return SimpleNamespace(stdout="/tmp/work\n", stderr="", returncode=0)
+                raise TimeoutError("agent exceeded deadline")
+
+        spec = self._spec()
+        agent = next(a for a in orc.load_agents() if a.name == "demo-good")
+        state = SimpleNamespace(metadata={})
+        with mock.patch.object(oe, "sandbox", return_value=FakeSandbox()):
+            asyncio.run(oe.shell_agent(agent, spec, "standard")(state, None))
+        self.assertEqual(state.metadata["agent_status"], "timeout")
+
+        score = asyncio.run(oe.spec_checks(spec, None)(state, None))
+        self.assertEqual(score.value, INCORRECT)
+        self.assertEqual(score.metadata["verdict"], "fail")
+        self.assertEqual(score.metadata["reason"], "agent_timeout")
+        self.assertEqual(score.metadata["checks"], [])
+
 if __name__ == "__main__":
     unittest.main()

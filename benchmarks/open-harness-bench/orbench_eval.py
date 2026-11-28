@@ -61,8 +61,15 @@ def shell_agent(agent: orc.Agent, spec: orc.Spec | None, tier: str):
         )
         if tier == "wait-and-save":
             cmd = f"nice -n 10 bash -c {shlex.quote(cmd)}"
-        res = await sb.exec(["bash", "-c", cmd], timeout=int(spec_.timeout_min * 60),
-                            env={"ORBENCH_IN_AGENT": "1"})
+        try:
+            res = await sb.exec(["bash", "-c", cmd], timeout=int(spec_.timeout_min * 60),
+                                env={"ORBENCH_IN_AGENT": "1"})
+        except TimeoutError:  # an agent deadline miss is a scored outcome, not an aborted sample
+            state.metadata["agent_status"] = "timeout"
+            state.metadata["agent_exit"] = None
+            state.metadata["agent_output"] = ""
+            return state
+        state.metadata["agent_status"] = "completed"
         state.metadata["agent_exit"] = res.returncode
         state.metadata["agent_output"] = (res.stdout + res.stderr)[-4000:]
         return state
@@ -73,6 +80,12 @@ def shell_agent(agent: orc.Agent, spec: orc.Spec | None, tier: str):
 @scorer(metrics=[accuracy()])
 def spec_checks(spec: orc.Spec | None, deliver_to: str | None):
     async def score(state: TaskState, target: Target) -> Score:
+        if state.metadata.get("agent_status") == "timeout":  # no checks, no delivery for a timed-out attempt
+            return Score(
+                value=INCORRECT,
+                explanation="agent timed out",
+                metadata={"verdict": "fail", "reason": "agent_timeout", "checks": []},
+            )
         spec_ = _spec_of(state, spec)
         sb = sandbox()
         for rel in spec_.protect:  # restore protected files and folders so an agent cannot weaken them
