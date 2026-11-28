@@ -1,0 +1,19 @@
+{
+  "experiment": "appworld_payment_order",
+  "appworld_version": "0.1.3.post1",
+  "seed": 17,
+  "task_count": 3,
+  "api_budgets": [
+    18
+  ],
+  "arms": {
+    "payment_then_ack": {
+      "upstream_passes": 3,
+      "order_gate_passes": 3
+    },
+    "ack_then_payment": {
+      "upstream_passes": 3,
+      "order_gate_passes": 0
+    }
+  }
+}

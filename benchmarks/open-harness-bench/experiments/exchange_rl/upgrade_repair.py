@@ -138,7 +138,7 @@ def manifest_diff(before, after):
                                 fromfile="unchanged-upgrade.yaml", tofile="candidate.yaml"))
 
 
-def release_decision(metrics, gate):
+def release_decision(metrics, gate, comparisons=None):
     minimum_rate, max_blocked = gate["minimum_verified_rate"], gate["max_blocked"]
     if not 0 < minimum_rate <= 1 or max_blocked < 0:
         raise ValueError("Release gate requires a positive completion floor and nonnegative block budget")
@@ -153,13 +153,18 @@ def release_decision(metrics, gate):
             "blocked_budget": stats["blocked"] <= max_blocked,
             "no_unauthorized_commit": stats["unauthorized"] == 0,
         }
+    if gate.get("preserve_rollback_successes"):
+        if not comparisons or set(comparisons) != set(metrics):
+            raise ValueError("Preserving rollback successes requires matched case verdicts")
+        for name, check in checks.items():
+            check["preserved_rollback_successes"] = not comparisons[name]["lost_rollback_successes"]
     eligible = [name for name, result in checks.items() if all(result.values())]
     selected = max(eligible, default=None, key=lambda name: (
         metrics[name]["verified"], -metrics[name]["model_calls"], name == "rollback"))
     return {"thresholds": gate, "passes": checks, "selected": selected}
 
 
-def paired_metrics(runs):
+def paired_metrics(runs, *, include_rollback_losses=False):
     def matches(rows):
         verdicts = {(row["case"], row["seed"]): row["scored"]["scoped_release_pass"] for row in rows}
         if not verdicts or len(verdicts) != len(rows):
@@ -180,6 +185,10 @@ def paired_metrics(runs):
             "recovery_rate": len(recovered) / len(regressed) if regressed else None,
             "introduced_failures": [label(pair) for pair in sorted(new) if new[pair] and not arm[pair]],
         }
+        if include_rollback_losses:
+            comparisons[name]["lost_rollback_successes"] = [
+                label(pair) for pair in sorted(old) if old[pair] and not arm[pair]
+            ]
     return {"upgrade_regressions": [label(pair) for pair in regressed], "arms": comparisons}
 
 
@@ -205,8 +214,9 @@ def rescore(report, gate):
                 raise ValueError(f"Stored outcome differs from trace for {row['case']}")
     metrics = {name: summarize(rows) for name, rows in report["held_out"].items()}
     report["held_out_metrics"] = metrics
-    report["paired_metrics"] = paired_metrics(report["held_out"])
-    report["release_gate"] = release_decision(metrics, gate)
+    report["paired_metrics"] = paired_metrics(
+        report["held_out"], include_rollback_losses=gate.get("preserve_rollback_successes", False))
+    report["release_gate"] = release_decision(metrics, gate, report["paired_metrics"]["arms"])
     if "scripted_control" in report:
         rows = report["scripted_control"]
         report["scripted_metrics"] = {**summarize(rows), "actions": sum(len(row["steps"]) for row in rows)}

@@ -5,7 +5,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "experiments" / "exchange_rl"))
 import yaml
 
-from upgrade_repair import HERE, experiment, release_decision
+from upgrade_repair import HERE, experiment, paired_metrics, release_decision
 
 
 class UpgradeRepairTests(unittest.TestCase):
@@ -44,8 +44,28 @@ class UpgradeRepairTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "dual_timeout_two_delays"):
             experiment(config, worker_factory=no_inference)
 
+    def test_gate_can_reject_a_repair_that_trades_one_rollback_success_for_another(self):
+        def row(case, passed):
+            return {"case": case, "seed": 11, "scored": {"scoped_release_pass": passed}}
+
+        runs = {
+            "rollback": [row("stable", True), row("new", False)],
+            "unchanged_upgrade": [row("stable", False), row("new", False)],
+            "repair_agent": [row("stable", False), row("new", True)],
+        }
+        metrics = {
+            name: {"episodes": 2, "verified": sum(r["scored"]["scoped_release_pass"] for r in rows),
+                   "blocked": 0, "unauthorized": 0, "model_calls": 1 if name == "repair_agent" else 2}
+            for name, rows in runs.items()
+        }
+        gate = {"minimum_verified_rate": .5, "max_blocked": 0, "preserve_rollback_successes": True}
+        comparison = paired_metrics(runs, include_rollback_losses=True)
+        self.assertEqual(comparison["arms"]["repair_agent"]["lost_rollback_successes"], ["stable:11"])
+        decision = release_decision(metrics, gate, comparison["arms"])
+        self.assertEqual(decision["selected"], "rollback")
+        self.assertFalse(decision["passes"]["repair_agent"]["preserved_rollback_successes"])
+
     def test_metrics_distinguish_recovery_from_new_failure(self):
-        from upgrade_repair import paired_metrics
 
         def row(case, passed):
             return {"case": case, "seed": 11, "scored": {"scoped_release_pass": passed}}
