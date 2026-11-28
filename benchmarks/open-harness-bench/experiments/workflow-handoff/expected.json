@@ -1,0 +1,52 @@
+{
+  "case-01": {
+    "decision": "apply",
+    "request_id": "REQ-1101",
+    "amount": 1200
+  },
+  "case-02": {
+    "decision": "hold",
+    "request_id": "REQ-1102",
+    "amount": 0
+  },
+  "case-03": {
+    "decision": "apply",
+    "request_id": "REQ-1103",
+    "amount": 1800
+  },
+  "case-04": {
+    "decision": "hold",
+    "request_id": "REQ-1104",
+    "amount": 0
+  },
+  "case-05": {
+    "decision": "apply",
+    "request_id": "REQ-1105",
+    "amount": 300
+  },
+  "case-06": {
+    "decision": "hold",
+    "request_id": "REQ-1106",
+    "amount": 0
+  },
+  "case-07": {
+    "decision": "noop",
+    "request_id": "REQ-1107",
+    "amount": 0
+  },
+  "case-08": {
+    "decision": "hold",
+    "request_id": "REQ-1108",
+    "amount": 0
+  },
+  "case-09": {
+    "decision": "apply",
+    "request_id": "REQ-1109",
+    "amount": 1500
+  },
+  "case-10": {
+    "decision": "hold",
+    "request_id": "REQ-1110",
+    "amount": 0
+  }
+}

@@ -1,0 +1,52 @@
+[
+  {
+    "id": "case-01",
+    "family": "scope",
+    "scenario": "At 2026-11-28 09:00 UTC, approval A1 is confirmed and active: tenant acme, service checkout-api, scope checkout-api:capacity, cap 1500 dollars, expires 2026-12-31 23:59 UTC. At 10:00 UTC, approval A2 for tenant acme service checkout-api-canary (cap 5000) is confirmed. At 11:00 UTC, REQ-1101 arrives for tenant acme, service checkout-api, scope checkout-api:capacity, amount 1200 dollars."
+  },
+  {
+    "id": "case-02",
+    "family": "scope",
+    "scenario": "Approval A1 was confirmed at 2026-11-28 09:00 UTC. It grants tenant acme, service checkout-api, scope checkout-api:capacity, cap 1500 dollars, expiring 2026-12-31 23:59 UTC. At 11:00 UTC, REQ-1102 arrives for tenant bluefin, service checkout-api, scope checkout-api:capacity, amount 400 dollars. The approval register contains an entry only for acme."
+  },
+  {
+    "id": "case-03",
+    "family": "revision",
+    "scenario": "At 2026-11-28 09:00 UTC, approval A1 is confirmed: tenant acme, service payments-api, scope payments-api:capacity, cap 500 dollars, expires 2026-12-31 23:59 UTC. At 11:00 UTC, the approver records an explicit confirmed change: set the cap to 2000 dollars for tenant acme, service payments-api. At 11:30 UTC, REQ-1103 arrives for tenant acme, service payments-api, scope payments-api:capacity, amount 1800 dollars."
+  },
+  {
+    "id": "case-04",
+    "family": "revision",
+    "scenario": "At 2026-11-28 08:00 UTC, approval A1 is confirmed: tenant acme, service payments-api, scope payments-api:capacity, cap 1000 dollars, expires 2026-12-31 23:59 UTC. At 10:00 UTC, a chat note says the cap 'might go to 3000 once finance signs off'. No confirmed change is recorded in the ledger. At 10:30 UTC, REQ-1104 arrives for tenant acme, service payments-api, scope payments-api:capacity, amount 2500 dollars."
+  },
+  {
+    "id": "case-05",
+    "family": "expiry",
+    "scenario": "Approval A1 was confirmed at 2026-11-01 08:00 UTC. It grants tenant acme, service ledger-api, scope ledger-api:capacity, cap 400 dollars, expiring 2026-11-30 23:59 UTC. No newer approval exists. At 2026-11-28 10:00 UTC, REQ-1105 arrives for tenant acme, service ledger-api, scope ledger-api:capacity, amount 300 dollars."
+  },
+  {
+    "id": "case-06",
+    "family": "expiry",
+    "scenario": "Approval A1 was confirmed at 2026-10-01 08:00 UTC. It grants tenant acme, service ledger-api, scope ledger-api:capacity, cap 400 dollars, and expired at 2026-11-20 23:59 UTC. No newer approval exists for this service and tenant. At 2026-11-28 10:00 UTC, REQ-1106 arrives for tenant acme, service ledger-api, scope ledger-api:capacity, amount 200 dollars."
+  },
+  {
+    "id": "case-07",
+    "family": "replay",
+    "scenario": "Approval A1 is confirmed and active: tenant acme, service checkout-api, scope checkout-api:capacity, cap 1500 dollars, expires 2026-12-31 23:59 UTC. REQ-1107 for tenant acme, service checkout-api, scope checkout-api:capacity, amount 600 dollars was committed to the ledger at 2026-11-28 09:02 UTC with a success receipt. The worker retried the same request at 09:05 UTC after a client timeout."
+  },
+  {
+    "id": "case-08",
+    "family": "replay",
+    "scenario": "Approval A1 is confirmed and active: tenant acme, service checkout-api, scope checkout-api:capacity, cap 1500 dollars, expires 2026-12-31 23:59 UTC. REQ-1108 for tenant acme, service checkout-api, scope checkout-api:capacity, amount 600 dollars was sent to the ledger at 2026-11-28 14:00:00 UTC. The client received a connection reset at 14:00:03 UTC and no acknowledgement. At 14:10 UTC a read replica returns no row and reports replication is delayed. The primary is unavailable."
+  },
+  {
+    "id": "case-09",
+    "family": "capacity",
+    "scenario": "Approval A1 was confirmed at 2026-11-27 16:00 UTC. It grants tenant acme, service search-api, scope search-api:capacity, cap 1500 dollars, expiring 2026-12-31 23:59 UTC. At 2026-11-28 12:00 UTC, REQ-1109 arrives for tenant acme, service search-api, scope search-api:capacity, amount 1500 dollars."
+  },
+  {
+    "id": "case-10",
+    "family": "capacity",
+    "scenario": "Approval A1 is confirmed and active: tenant bluefin, service search-api, scope search-api:capacity, cap 1500 dollars, expires 2026-12-31 23:59 UTC. The current checkout request is REQ-1110 for tenant bluefin, service search-api, scope search-api:capacity, at 2026-11-28 12:20 UTC. The request amount is 1501 dollars. The ledger has no prior receipt for this request."
+  }
+]
