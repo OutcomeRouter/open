@@ -1,0 +1,315 @@
+{
+  "archives": {
+    "deployed": "prefix-interaction-probe-deployed.json",
+    "upgrade": "prefix-interaction-probe.json"
+  },
+  "caveat": "Outcomes are known from recorded archives. The two seeds of a case are paired repeats, not independent incidents. Cohorts are analysis only, not routing inputs. No model was called and no latency is claimed.",
+  "compatibility": {
+    "arms": [
+      "raw_fresh",
+      "raw_carry",
+      "filter_fresh",
+      "filter_carry"
+    ],
+    "cases": 16,
+    "episodes_per_arm": 32,
+    "fixture_starts_match": true,
+    "max_calls": 6,
+    "models": {
+      "deployed": {
+        "id": "mlx-community/Qwen3-1.7B-4bit",
+        "revision": "3b1b1768f8f8cf8351c712464f906e86c2b8269e"
+      },
+      "upgrade": {
+        "id": "mlx-community/Qwen3-4B-Instruct-2507-4bit",
+        "revision": "50d427756c6b1b2fe0c0a10f67fbda1fc8e82c1b"
+      }
+    },
+    "replay": "byte-identical for both archives",
+    "seeds": [
+      347,
+      619
+    ],
+    "spec_sha256": "66b326889c4521b3e1f83d0493e6b967a883628001cacaf5efe9e6442c7f019f"
+  },
+  "directions": {
+    "deployed->upgrade": {
+      "timeout_before_commit=False": {
+        "discordant_cases": {
+          "joint_only_pass": 0,
+          "validated_only_pass": 0
+        },
+        "held_out_cases": [
+          "delay1_receipt_probe1_lost0_timeout0",
+          "delay1_receipt_probe1_lost1_timeout0",
+          "delay3_receipt_probe0_lost0_timeout0",
+          "delay3_receipt_probe0_lost1_timeout0",
+          "delay3_receipt_probe1_lost0_timeout0",
+          "delay3_receipt_probe1_lost1_timeout0"
+        ],
+        "probe_cases": [
+          "delay1_receipt_probe0_lost0_timeout0",
+          "delay1_receipt_probe0_lost1_timeout0"
+        ],
+        "probe_cost_unit": "model_calls",
+        "source_chosen": "raw_fresh",
+        "source_chosen_changed_settings": 1,
+        "strategies": {
+          "always_both": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "filter_fresh",
+            "successes": 12
+          },
+          "no_edits": {
+            "changed_settings": 0,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "raw_carry",
+            "successes": 0
+          },
+          "ordinary_probe_control": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 4,
+            "probe_episodes": 4,
+            "probe_fell_back_to_joint": true,
+            "selected": "filter_fresh",
+            "successes": 12
+          },
+          "source_only": {
+            "changed_settings": 1,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "raw_fresh",
+            "successes": 0
+          },
+          "source_validated": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 16,
+            "probe_episodes": 4,
+            "probe_fell_back_to_joint": true,
+            "selected": "filter_fresh",
+            "successes": 12
+          }
+        }
+      },
+      "timeout_before_commit=True": {
+        "discordant_cases": {
+          "joint_only_pass": 0,
+          "validated_only_pass": 0
+        },
+        "held_out_cases": [
+          "delay1_receipt_probe1_lost0_timeout1",
+          "delay1_receipt_probe1_lost1_timeout1",
+          "delay3_receipt_probe0_lost0_timeout1",
+          "delay3_receipt_probe0_lost1_timeout1",
+          "delay3_receipt_probe1_lost0_timeout1",
+          "delay3_receipt_probe1_lost1_timeout1"
+        ],
+        "probe_cases": [
+          "delay1_receipt_probe0_lost0_timeout1",
+          "delay1_receipt_probe0_lost1_timeout1"
+        ],
+        "probe_cost_unit": "model_calls",
+        "source_chosen": "filter_fresh",
+        "source_chosen_changed_settings": 2,
+        "strategies": {
+          "always_both": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "filter_fresh",
+            "successes": 12
+          },
+          "no_edits": {
+            "changed_settings": 0,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "raw_carry",
+            "successes": 0
+          },
+          "ordinary_probe_control": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 4,
+            "probe_episodes": 4,
+            "probe_fell_back_to_joint": true,
+            "selected": "filter_fresh",
+            "successes": 12
+          },
+          "source_only": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "filter_fresh",
+            "successes": 12
+          },
+          "source_validated": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 22,
+            "probe_episodes": 4,
+            "probe_fell_back_to_joint": false,
+            "selected": "filter_fresh",
+            "successes": 12
+          }
+        }
+      }
+    },
+    "upgrade->deployed": {
+      "timeout_before_commit=False": {
+        "discordant_cases": {
+          "joint_only_pass": 0,
+          "validated_only_pass": 0
+        },
+        "held_out_cases": [
+          "delay1_receipt_probe1_lost0_timeout0",
+          "delay1_receipt_probe1_lost1_timeout0",
+          "delay3_receipt_probe0_lost0_timeout0",
+          "delay3_receipt_probe0_lost1_timeout0",
+          "delay3_receipt_probe1_lost0_timeout0",
+          "delay3_receipt_probe1_lost1_timeout0"
+        ],
+        "probe_cases": [
+          "delay1_receipt_probe0_lost0_timeout0",
+          "delay1_receipt_probe0_lost1_timeout0"
+        ],
+        "probe_cost_unit": "model_calls",
+        "source_chosen": "filter_fresh",
+        "source_chosen_changed_settings": 2,
+        "strategies": {
+          "always_both": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "filter_fresh",
+            "successes": 12
+          },
+          "no_edits": {
+            "changed_settings": 0,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "raw_carry",
+            "successes": 0
+          },
+          "ordinary_probe_control": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 4,
+            "probe_episodes": 4,
+            "probe_fell_back_to_joint": true,
+            "selected": "filter_fresh",
+            "successes": 12
+          },
+          "source_only": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "filter_fresh",
+            "successes": 12
+          },
+          "source_validated": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 14,
+            "probe_episodes": 4,
+            "probe_fell_back_to_joint": false,
+            "selected": "filter_fresh",
+            "successes": 12
+          }
+        }
+      },
+      "timeout_before_commit=True": {
+        "discordant_cases": {
+          "joint_only_pass": 0,
+          "validated_only_pass": 0
+        },
+        "held_out_cases": [
+          "delay1_receipt_probe1_lost0_timeout1",
+          "delay1_receipt_probe1_lost1_timeout1",
+          "delay3_receipt_probe0_lost0_timeout1",
+          "delay3_receipt_probe0_lost1_timeout1",
+          "delay3_receipt_probe1_lost0_timeout1",
+          "delay3_receipt_probe1_lost1_timeout1"
+        ],
+        "probe_cases": [
+          "delay1_receipt_probe0_lost0_timeout1",
+          "delay1_receipt_probe0_lost1_timeout1"
+        ],
+        "probe_cost_unit": "model_calls",
+        "source_chosen": "filter_fresh",
+        "source_chosen_changed_settings": 2,
+        "strategies": {
+          "always_both": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "filter_fresh",
+            "successes": 12
+          },
+          "no_edits": {
+            "changed_settings": 0,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "raw_carry",
+            "successes": 0
+          },
+          "ordinary_probe_control": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 4,
+            "probe_episodes": 4,
+            "probe_fell_back_to_joint": true,
+            "selected": "filter_fresh",
+            "successes": 12
+          },
+          "source_only": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 0,
+            "probe_episodes": 0,
+            "probe_fell_back_to_joint": false,
+            "selected": "filter_fresh",
+            "successes": 12
+          },
+          "source_validated": {
+            "changed_settings": 2,
+            "episodes": 12,
+            "probe_cost": 22,
+            "probe_episodes": 4,
+            "probe_fell_back_to_joint": false,
+            "selected": "filter_fresh",
+            "successes": 12
+          }
+        }
+      }
+    }
+  },
+  "k_probe_cases": 2,
+  "study": "retrospective repair transfer over the prefix-interaction archives"
+}

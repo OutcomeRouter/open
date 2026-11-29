@@ -1,0 +1,14 @@
+{
+  "scope": "analyst-selected locally cached checkpoint before its prefix panel was run",
+  "model": {
+    "id": "mlx-community/Qwen2.5-3B-Instruct-4bit",
+    "revision": "4f83f8f146fdf28b512a06562b671d7af4fab457"
+  },
+  "spec_sha256": "8e2ec527157cb486f2e25c94c8f74dd438caf9c9d4e2d6bf11400abc49b09512",
+  "source_report": "results/prefix-interaction-probe-deployed.json",
+  "predicted_repair_by_timeout": {
+    "false": "raw_fresh",
+    "true": "filter_fresh"
+  },
+  "joint_repair": "filter_fresh"
+}

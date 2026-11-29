@@ -95,9 +95,9 @@ def replay_episode(config, variant, case, seed, episode):
     return rows
 
 
-def run(checkpoint="upgrade", recording=None):
+def run(checkpoint="upgrade", recording=None, spec_path=SPEC):
     """Build the report live (recording is None) or from archived actions."""
-    source = SPEC.read_bytes()
+    source = spec_path.read_bytes()
     spec = yaml.safe_load(source)
     config = runtime_config(spec)
     config["budget"]["max_calls"] = MAX_CALLS
@@ -180,17 +180,17 @@ def check_episode(arm, key, episode):
             raise ValueError(f"{where}: step {index} action {action!r} is not one of {list(ACTIONS)}")
 
 
-def load_recording(saved_bytes, checkpoint=None):
+def load_recording(saved_bytes, checkpoint=None, spec_path=SPEC):
     """Validate an archive's identity and episode table; return (checkpoint, saved, recording)."""
     saved = json.loads(saved_bytes, object_pairs_hook=reject_duplicate_keys)
     if not isinstance(saved, dict):
         raise ValueError("archive must be a JSON object")
     if set(saved) != REPORT_KEYS:
         raise ValueError(f"archive keys {sorted(saved)} do not match the report keys {sorted(REPORT_KEYS)}")
-    spec_bytes = SPEC.read_bytes()
+    spec_bytes = spec_path.read_bytes()
     if saved["spec_sha256"] != sha256(spec_bytes).hexdigest():
         raise ValueError("archive spec_sha256 differs from the current frozen spec "
-                         f"({SPEC.name}); it was produced from different inputs and cannot be replayed")
+                         f"({spec_path.name}); it was produced from different inputs and cannot be replayed")
     spec = yaml.safe_load(spec_bytes)
     matches = [name for name in ("deployed", "upgrade") if spec[name]["model"] == saved["model"]]
     if checkpoint is None:
@@ -263,14 +263,14 @@ def render(report):
     return json.dumps(report, indent=2) + "\n"
 
 
-def replay(path, checkpoint=None):
+def replay(path, checkpoint=None, spec_path=SPEC):
     """Return the canonical report text rebuilt from ``path``'s recorded actions.
 
     Raises ValueError unless the rebuilt report equals the archive byte for byte.
     """
     saved_bytes = Path(path).read_bytes()
-    checkpoint, saved, recording = load_recording(saved_bytes, checkpoint)
-    text = render(run(checkpoint, recording))
+    checkpoint, saved, recording = load_recording(saved_bytes, checkpoint, spec_path)
+    text = render(run(checkpoint, recording, spec_path))
     # Compare parsed JSON so tuples and lists in the rebuilt report normalize the same way as the archive.
     diffs = list(differences(saved, json.loads(text)))
     if diffs:
@@ -288,19 +288,20 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--checkpoint", choices=("deployed", "upgrade"), default=None,
                         help="checkpoint for a live run (default: upgrade); with --replay it must match the archive")
+    parser.add_argument("--spec", type=Path, default=SPEC, help="frozen run spec that pins the checkpoints")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--replay", type=Path, metavar="ARCHIVE",
                         help="offline: rebuild ARCHIVE from its recorded actions; fail unless it matches byte for byte")
     args = parser.parse_args(argv)
     if args.replay:
         try:
-            text = replay(args.replay, args.checkpoint)
+            text = replay(args.replay, args.checkpoint, args.spec)
         except ValueError as error:
             parser.exit(2, f"error: {error}\n")
         args.out.write_text(text)
         print(f"replayed {args.replay}: every recorded action re-verified and the output matches byte for byte")
         return
-    report = run(args.checkpoint or "upgrade")
+    report = run(args.checkpoint or "upgrade", spec_path=args.spec)
     args.out.write_text(render(report))
 
 
