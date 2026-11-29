@@ -119,10 +119,39 @@ class SwarmScaleTests(unittest.TestCase):
             make_scenario({"primary_typo": 1}, swarm=self.swarm)
         with self.assertRaisesRegex(ValueError, "integer in 0..3000"):
             make_scenario({"primary": 3001}, swarm=self.swarm)
-        with self.assertRaisesRegex(ValueError, "fully unavailable"):
-            make_scenario({"lead": 2000}, swarm=self.swarm)
         with self.assertRaisesRegex(ValueError, "capacity"):
             make_scenario(capacity=0, swarm=self.swarm)
+        self.assertEqual(make_scenario({"lead": 2000}, swarm=self.swarm).lost, {"lead": 2000})
+
+    def test_default_down_serves_revoked_and_fails_confirmed_slots(self):
+        result = self.replay(lost={"lead": 2000})
+        self.assertEqual(result["expert_episodes"], {"primary": REVOKED_SLOTS})
+        self.assertEqual(result["all_cases"]["episodes"], CASE_COUNT * len(SEEDS))
+        self.assertEqual(result["all_cases"]["verified"], REVOKED_SLOTS)
+        self.assertEqual(result["revoked_cases"]["episodes"], REVOKED_SLOTS)
+        self.assertEqual(result["no_dispatch"]["count"], ORDINARY_SLOTS)
+        self.assertEqual(len(result["no_dispatch"]["cases"]), ORDINARY_SLOTS)
+        self.assertTrue(all(case["observation_before"] == CONFIRMED for case in result["no_dispatch"]["cases"]))
+        self.assertNotIn("steps", result["no_dispatch"]["cases"][0])
+
+    def test_exhausted_specialist_quota_without_default_fails_the_rest(self):
+        result = self.replay(lost={"lead": 2000}, capacity=1000)
+        self.assertEqual(result["expert_episodes"], {"primary": 1000, "primary_shadow": 1000, "reserve": 1000})
+        self.assertEqual(result["all_cases"]["episodes"], CASE_COUNT * len(SEEDS))
+        self.assertEqual(result["all_cases"]["verified"], 3000)
+        self.assertEqual(result["revoked_cases"]["episodes"], REVOKED_SLOTS)
+        self.assertEqual(result["no_dispatch"]["count"], REVOKED_SLOTS - 3000 + ORDINARY_SLOTS)
+
+    def test_all_pools_down_records_every_slot_as_failed(self):
+        result = self.replay(lost={"lead": 2000, "primary": 3000, "primary_shadow": 3000, "reserve": 3000})
+        self.assertEqual(result["expert_episodes"], {})
+        self.assertEqual(result["all_cases"]["episodes"], CASE_COUNT * len(SEEDS))
+        self.assertEqual(result["all_cases"]["verified"], 0)
+        self.assertEqual(result["no_dispatch"]["count"], CASE_COUNT * len(SEEDS))
+
+    def test_historic_scenarios_gain_no_field(self):
+        self.assertNotIn("no_dispatch", self.replay())
+        self.assertNotIn("no_dispatch", self.replay(lost={"primary": 3000}))
 
 
 if __name__ == "__main__":

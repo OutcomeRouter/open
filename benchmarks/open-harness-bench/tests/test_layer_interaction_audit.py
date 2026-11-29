@@ -4,6 +4,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 
@@ -157,11 +158,36 @@ class PoolTests(unittest.TestCase):
             make_scenario({"primary_a": -1}, swarm=swarm)
         with self.assertRaisesRegex(ValueError, "integer in 0..3"):
             make_scenario({"primary_a": True}, swarm=swarm)
-        with self.assertRaisesRegex(ValueError, "fully unavailable"):
-            make_scenario({"lead": 1}, swarm=swarm)
         with self.assertRaisesRegex(ValueError, "capacity"):
             make_scenario(capacity=0, swarm=swarm)
         self.assertEqual(make_scenario({"primary_a": 0, "reserve": 1}, swarm=swarm).lost, {"reserve": 1})
+        self.assertEqual(make_scenario({"lead": 1}, swarm=swarm).lost, {"lead": 1})
+
+    def test_live_all_pools_down_makes_no_model_call(self):
+        spec = yaml.safe_load((EXCHANGE / "upgrade_repair_handoff.yaml").read_text())
+        cases = spec["held_out"] + live_swarm_routing.REVOCATION_CASES
+        config = {"prompts": {"system": "", "tools": {}}, "budget": {}}
+
+        def no_model(*args, **kwargs):
+            raise AssertionError("model invoked for an undispatched slot")
+
+        with mock.patch.object(live_swarm_routing, "STATES", {"all_pools_down": live_swarm_routing.STATES["all_pools_down"]}), \
+                mock.patch.object(live_swarm_routing, "load_config", return_value=config), \
+                mock.patch.object(live_swarm_routing, "mlx_worker", side_effect=no_model), \
+                mock.patch.object(live_swarm_routing, "run_panel", side_effect=no_model):
+            state = live_swarm_routing.run()["states"]["all_pools_down"]
+        self.assertEqual(state["all_cases"]["episodes"], len(cases) * len(SEEDS))
+        self.assertEqual(state["all_cases"]["verified"], 0)
+        self.assertEqual(state["replays_verified"], 0)
+        self.assertEqual(state["no_dispatch"]["count"], len(cases) * len(SEEDS))
+
+    def test_check_lists_scenarios_absent_from_archived_reports(self):
+        row = {"disabled": [], "specialist_capacity": None, "all_cases": {}, "revoked_cases": {},
+               "expert_episodes": {}}
+        report = {"states": {state: dict(row) for state in live_swarm_routing.STATES}}
+        result = live_swarm_routing.check(report, {"routing_replays": {"both_available": dict(row)}})
+        self.assertTrue(result["both_available"]["match"])
+        self.assertIsNone(result["default_down"]["match"])
 
     def test_ordinary_cases_skip_every_specialist(self):
         with tempfile.TemporaryDirectory() as folder:

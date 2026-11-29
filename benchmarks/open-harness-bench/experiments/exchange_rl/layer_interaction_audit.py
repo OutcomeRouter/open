@@ -132,7 +132,10 @@ def down(*names, swarm=SWARM):
 
 
 def make_scenario(lost=None, capacity=None, swarm=SWARM):
-    """Validate one run case once, when it is built. Unknown pools, bad counts and a dead default fail here."""
+    """Validate one run case once, when it is built. Unknown pools and bad counts fail here.
+
+    A fully lost pool, the default included, is legal: slots no pool can serve become no-dispatch records.
+    """
     lost = dict(lost or {})
     unknown = sorted(lost.keys() - swarm.pools.keys())
     if unknown:
@@ -141,8 +144,6 @@ def make_scenario(lost=None, capacity=None, swarm=SWARM):
         replicas = swarm.pools[name]["replicas"]
         if type(count) is not int or not 0 <= count <= replicas:
             raise ValueError(f"Lost replicas for {name!r} must be an integer in 0..{replicas}; got {count!r}")
-    if lost.get(swarm.default, 0) >= swarm.pools[swarm.default]["replicas"]:
-        raise ValueError(f"Default {swarm.default!r} is fully unavailable; refusing to route to it silently")
     if capacity is not None and (type(capacity) is not int or capacity < 1):
         raise ValueError(f"Specialist capacity must be a positive integer or None; got {capacity!r}")
     return Scenario({name: count for name, count in lost.items() if count}, capacity)
@@ -153,24 +154,63 @@ def disabled_pools(swarm, scenario):
     return [name for name, pool in swarm.pools.items() if scenario.lost.get(name, 0) == pool["replicas"]]
 
 
-def outcome(rows):
-    stats = summarize(rows)
-    return {**stats, "fixture_blocks": sum(event["kind"] == "blocked"
-                                           for row in rows for event in row.get("fixture_events", []))}
+def has_replica(name, swarm, scenario):
+    return scenario.lost.get(name, 0) < swarm.pools[name]["replicas"]
 
 
 def select_expert(observation, swarm, scenario, count):
-    """First specialist pool with a spare replica and quota left, else the default.
+    """Pool for one slot, or None when no pool can serve it.
 
-    Ordinary observations return the default at once. Work scales with specialist pools, not replicas.
+    Revoked slots take the first specialist with a spare replica and quota left, then the default.
+    Other slots take the default. Ordinary observations never read specialist counts.
     """
     if observation[0] != "revoked":
-        return swarm.default
+        return swarm.default if has_replica(swarm.default, swarm, scenario) else None
     for name in swarm.specialists:
-        if scenario.lost.get(name, 0) < swarm.pools[name]["replicas"] and (
-                scenario.capacity is None or count[name] < scenario.capacity):
+        if has_replica(name, swarm, scenario) and (scenario.capacity is None or count[name] < scenario.capacity):
             return name
-    return swarm.default
+    return swarm.default if has_replica(swarm.default, swarm, scenario) else None
+
+
+def assign(observations, swarm, scenario):
+    """One pool or None per slot, in slot order. Shared by the offline dispatch and the live run."""
+    count, experts = Counter(), []
+    for observation in observations:
+        expert = select_expert(observation, swarm, scenario, count)
+        if expert is not None:
+            count[expert] += 1
+        experts.append(expert)
+    return experts
+
+
+def observed(record):
+    """Starting observation of a served row or an undispatched record."""
+    return record["steps"][0]["observation_before"] if "steps" in record else record["observation_before"]
+
+
+def undispatched(case, seed, observation):
+    """Evidence for a slot no pool could serve. It has no steps and no scores, and no model was called."""
+    return {"case": case, "seed": seed, "observation_before": list(observation)}
+
+
+def outcome(records):
+    """Undispatched slots stay in the episode count as failures; only served rows carry verifier fields."""
+    served = [record for record in records if "steps" in record]
+    return {**summarize(served), "episodes": len(records),
+            "fixture_blocks": sum(event["kind"] == "blocked"
+                                  for row in served for event in row.get("fixture_events", []))}
+
+
+def state_report(records, experts, scenario, swarm):
+    """One scenario's result. ``records`` holds one served row or undispatched record per slot."""
+    revoked = [record for record in records if observed(record)[0] == "revoked"]
+    report = {"disabled": disabled_pools(swarm, scenario), "specialist_capacity": scenario.capacity,
+              "all_cases": outcome(records), "revoked_cases": outcome(revoked),
+              "expert_episodes": dict(Counter(expert for expert in experts if expert is not None))}
+    dropped = [record for record in records if "steps" not in record]
+    if dropped:  # historic scenarios never drop a slot, so their results gain no field
+        report["no_dispatch"] = {"count": len(dropped), "cases": dropped}
+    return report
 
 
 def dispatch(cases, arms, scenario, swarm=SWARM):
@@ -183,16 +223,11 @@ def dispatch(cases, arms, scenario, swarm=SWARM):
     index = {worker: {(row["case"], row["seed"]): row for row in arms[worker]} for worker in workers}
     by_pool = {name: index[swarm.pools[name]["worker"]] for name in routed}
     slots = [(case["name"], seed) for case in cases for seed in SEEDS]
-    chosen, count = [], Counter()
-    for slot in slots:
-        state = by_pool[swarm.default][slot]["steps"][0]["observation_before"]
-        expert = select_expert(state, swarm, scenario, count)
-        count[expert] += 1
-        chosen.append(by_pool[expert][slot])
-    revoked = [row for row in chosen if row["steps"][0]["observation_before"][0] == "revoked"]
-    return {"disabled": disabled_pools(swarm, scenario), "specialist_capacity": scenario.capacity,
-            "all_cases": outcome(chosen), "revoked_cases": outcome(revoked),
-            "expert_episodes": dict(count)}
+    starts = [by_pool[swarm.default][slot]["steps"][0]["observation_before"] for slot in slots]
+    experts = assign(starts, swarm, scenario)
+    records = [by_pool[expert][slot] if expert is not None else undispatched(*slot, start)
+               for slot, start, expert in zip(slots, starts, experts)]
+    return state_report(records, experts, scenario, swarm)
 
 
 def run():
@@ -240,6 +275,8 @@ def run():
         "both_unavailable": make_scenario(down(*SPECIALISTS)),
         "both_available_capacity_six": make_scenario(capacity=6),
         "primary_unavailable_reserve_capacity_six": make_scenario(down(SPECIALISTS[0]), capacity=6),
+        "default_down": make_scenario(down(DEFAULT)),
+        "all_pools_down": make_scenario(down(DEFAULT, *SPECIALISTS)),
     }
     interaction = {}
     for model in ("deployed", "upgrade"):
