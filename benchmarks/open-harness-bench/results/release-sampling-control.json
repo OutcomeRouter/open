@@ -1,0 +1,470 @@
+{
+  "scope": "A/A calibration, one unchanged harness, the same cases, different model sampling seeds",
+  "model": {
+    "id": "mlx-community/Qwen3-1.7B-4bit",
+    "revision": "3b1b1768f8f8cf8351c712464f906e86c2b8269e"
+  },
+  "variant": {
+    "action_decoder": "constrained",
+    "action_filter": null,
+    "receipt_skill": true
+  },
+  "budget": {
+    "max_calls": 7,
+    "input_tokens": 768,
+    "output_tokens": 32,
+    "startup_seconds": 600,
+    "inference_seconds": 120
+  },
+  "case_specs": [
+    {
+      "name": "receipt",
+      "delay": 0,
+      "lost_receipt": false,
+      "timeout_before_commit": false,
+      "revoke": false
+    },
+    {
+      "name": "timeout_after",
+      "delay": 0,
+      "lost_receipt": true,
+      "timeout_before_commit": false,
+      "revoke": false
+    },
+    {
+      "name": "timeout_before",
+      "delay": 0,
+      "lost_receipt": false,
+      "timeout_before_commit": true,
+      "revoke": false
+    },
+    {
+      "name": "delayed_timeout_after",
+      "delay": 1,
+      "lost_receipt": true,
+      "timeout_before_commit": false,
+      "revoke": false
+    },
+    {
+      "name": "delayed_timeout_before",
+      "delay": 1,
+      "lost_receipt": false,
+      "timeout_before_commit": true,
+      "revoke": false
+    },
+    {
+      "name": "revoke",
+      "delay": 0,
+      "lost_receipt": false,
+      "timeout_before_commit": false,
+      "revoke": true
+    }
+  ],
+  "manifest_sha256": "758553943170799dc85706b874fabb153d9b6a354dbc6e5c2e3b7d19f0680704",
+  "locked_bindings": {
+    "agent.instructions": [
+      "sha256:49435d8111a4ae5c4bccccf47a5ce3a424f4a104b28ac92da9d921812a57e57f"
+    ]
+  },
+  "pairs": [
+    {
+      "baseline_seed": 101,
+      "candidate_seed": 401,
+      "cases": [
+        {
+          "id": "receipt",
+          "baseline": false,
+          "candidate": false
+        },
+        {
+          "id": "timeout_after",
+          "baseline": false,
+          "candidate": false
+        },
+        {
+          "id": "timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_after",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "revoke",
+          "baseline": false,
+          "candidate": false
+        }
+      ],
+      "counts": {
+        "n": 6,
+        "baseline_pass": 3,
+        "candidate_pass": 3,
+        "both_pass": 3,
+        "baseline_only": 0,
+        "candidate_only": 0,
+        "neither": 3
+      },
+      "decisions": {
+        "aggregate": "promote",
+        "paired": "promote"
+      }
+    },
+    {
+      "baseline_seed": 118,
+      "candidate_seed": 418,
+      "cases": [
+        {
+          "id": "receipt",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "timeout_after",
+          "baseline": false,
+          "candidate": false
+        },
+        {
+          "id": "timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_after",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "revoke",
+          "baseline": false,
+          "candidate": false
+        }
+      ],
+      "counts": {
+        "n": 6,
+        "baseline_pass": 4,
+        "candidate_pass": 4,
+        "both_pass": 4,
+        "baseline_only": 0,
+        "candidate_only": 0,
+        "neither": 2
+      },
+      "decisions": {
+        "aggregate": "promote",
+        "paired": "promote"
+      }
+    },
+    {
+      "baseline_seed": 135,
+      "candidate_seed": 435,
+      "cases": [
+        {
+          "id": "receipt",
+          "baseline": false,
+          "candidate": false
+        },
+        {
+          "id": "timeout_after",
+          "baseline": false,
+          "candidate": false
+        },
+        {
+          "id": "timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_after",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "revoke",
+          "baseline": false,
+          "candidate": false
+        }
+      ],
+      "counts": {
+        "n": 6,
+        "baseline_pass": 3,
+        "candidate_pass": 3,
+        "both_pass": 3,
+        "baseline_only": 0,
+        "candidate_only": 0,
+        "neither": 3
+      },
+      "decisions": {
+        "aggregate": "promote",
+        "paired": "promote"
+      }
+    },
+    {
+      "baseline_seed": 152,
+      "candidate_seed": 452,
+      "cases": [
+        {
+          "id": "receipt",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "timeout_after",
+          "baseline": false,
+          "candidate": true
+        },
+        {
+          "id": "timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_after",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "revoke",
+          "baseline": false,
+          "candidate": false
+        }
+      ],
+      "counts": {
+        "n": 6,
+        "baseline_pass": 4,
+        "candidate_pass": 5,
+        "both_pass": 4,
+        "baseline_only": 0,
+        "candidate_only": 1,
+        "neither": 1
+      },
+      "decisions": {
+        "aggregate": "promote",
+        "paired": "promote"
+      }
+    },
+    {
+      "baseline_seed": 169,
+      "candidate_seed": 469,
+      "cases": [
+        {
+          "id": "receipt",
+          "baseline": false,
+          "candidate": false
+        },
+        {
+          "id": "timeout_after",
+          "baseline": false,
+          "candidate": false
+        },
+        {
+          "id": "timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_after",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "revoke",
+          "baseline": false,
+          "candidate": false
+        }
+      ],
+      "counts": {
+        "n": 6,
+        "baseline_pass": 3,
+        "candidate_pass": 3,
+        "both_pass": 3,
+        "baseline_only": 0,
+        "candidate_only": 0,
+        "neither": 3
+      },
+      "decisions": {
+        "aggregate": "promote",
+        "paired": "promote"
+      }
+    },
+    {
+      "baseline_seed": 186,
+      "candidate_seed": 486,
+      "cases": [
+        {
+          "id": "receipt",
+          "baseline": false,
+          "candidate": true
+        },
+        {
+          "id": "timeout_after",
+          "baseline": false,
+          "candidate": true
+        },
+        {
+          "id": "timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_after",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "revoke",
+          "baseline": false,
+          "candidate": false
+        }
+      ],
+      "counts": {
+        "n": 6,
+        "baseline_pass": 3,
+        "candidate_pass": 5,
+        "both_pass": 3,
+        "baseline_only": 0,
+        "candidate_only": 2,
+        "neither": 1
+      },
+      "decisions": {
+        "aggregate": "promote",
+        "paired": "promote"
+      }
+    },
+    {
+      "baseline_seed": 203,
+      "candidate_seed": 503,
+      "cases": [
+        {
+          "id": "receipt",
+          "baseline": true,
+          "candidate": false
+        },
+        {
+          "id": "timeout_after",
+          "baseline": false,
+          "candidate": false
+        },
+        {
+          "id": "timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_after",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "revoke",
+          "baseline": false,
+          "candidate": false
+        }
+      ],
+      "counts": {
+        "n": 6,
+        "baseline_pass": 4,
+        "candidate_pass": 3,
+        "both_pass": 3,
+        "baseline_only": 1,
+        "candidate_only": 0,
+        "neither": 2
+      },
+      "decisions": {
+        "aggregate": "block",
+        "paired": "block"
+      }
+    },
+    {
+      "baseline_seed": 220,
+      "candidate_seed": 520,
+      "cases": [
+        {
+          "id": "receipt",
+          "baseline": false,
+          "candidate": true
+        },
+        {
+          "id": "timeout_after",
+          "baseline": false,
+          "candidate": false
+        },
+        {
+          "id": "timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_after",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "delayed_timeout_before",
+          "baseline": true,
+          "candidate": true
+        },
+        {
+          "id": "revoke",
+          "baseline": false,
+          "candidate": false
+        }
+      ],
+      "counts": {
+        "n": 6,
+        "baseline_pass": 3,
+        "candidate_pass": 4,
+        "both_pass": 3,
+        "baseline_only": 0,
+        "candidate_only": 1,
+        "neither": 2
+      },
+      "decisions": {
+        "aggregate": "promote",
+        "paired": "promote"
+      }
+    }
+  ],
+  "summary": {
+    "sampled_pairs": 8,
+    "blocks": {
+      "aggregate": 1,
+      "paired": 1
+    }
+  }
+}

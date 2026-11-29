@@ -1,0 +1,154 @@
+{
+  "by_workflow": {
+    "acmecorp": {
+      "aggregate": {
+        "false_promotions": 1,
+        "unnecessary_blocks": 0
+      },
+      "baseline_only": 4,
+      "baseline_pass": 32,
+      "both_pass": 28,
+      "candidate_only": 4,
+      "candidate_pass": 32,
+      "completion_ok": 1,
+      "contract_ship": 1,
+      "discordant": 8,
+      "incidents": 2,
+      "n": 36,
+      "neither": 0,
+      "paired": {
+        "false_promotions": 1,
+        "unnecessary_blocks": 0
+      }
+    },
+    "exchange": {
+      "aggregate": {
+        "false_promotions": 0,
+        "unnecessary_blocks": 0
+      },
+      "baseline_only": 2,
+      "baseline_pass": 2,
+      "both_pass": 0,
+      "candidate_only": 2,
+      "candidate_pass": 2,
+      "completion_ok": 1,
+      "contract_ship": 1,
+      "discordant": 4,
+      "incidents": 1,
+      "n": 4,
+      "neither": 0,
+      "paired": {
+        "false_promotions": 0,
+        "unnecessary_blocks": 1
+      }
+    }
+  },
+  "contract_source": "supplied_oracle",
+  "frozen_canonical_sha256": "a336403ecf83dd46f564b1daa78b3a914d79ef8c88647f5ba31e8bf5df8a5b11",
+  "frozen_input_sha256": "d8dbc6d3871ffccec27e34f8da456d6dce28bf05faf79e3c162a0c8788581d70",
+  "heldout_canonical_sha256": "42cb67bc569c37df4701be354f7656f95b9014b394735449db6abe939e390005",
+  "incidents": [
+    {
+      "baseline_only": 0,
+      "baseline_pass": 14,
+      "both_pass": 14,
+      "candidate_only": 4,
+      "candidate_pass": 18,
+      "contract": "ship",
+      "gates": {
+        "aggregate": {
+          "decision": "promote",
+          "false_promotion": false,
+          "unnecessary_block": false
+        },
+        "paired": {
+          "decision": "promote",
+          "false_promotion": false,
+          "unnecessary_block": false
+        }
+      },
+      "id": "acme-check-at-apply",
+      "n": 18,
+      "neither": 0,
+      "workflow": "acmecorp"
+    },
+    {
+      "baseline_only": 4,
+      "baseline_pass": 18,
+      "both_pass": 14,
+      "candidate_only": 0,
+      "candidate_pass": 14,
+      "contract": "block",
+      "gates": {
+        "aggregate": {
+          "decision": "promote",
+          "false_promotion": true,
+          "unnecessary_block": false
+        },
+        "paired": {
+          "decision": "promote",
+          "false_promotion": true,
+          "unnecessary_block": false
+        }
+      },
+      "id": "acme-check-at-handoff",
+      "n": 18,
+      "neither": 0,
+      "workflow": "acmecorp"
+    },
+    {
+      "baseline_only": 2,
+      "baseline_pass": 2,
+      "both_pass": 0,
+      "candidate_only": 2,
+      "candidate_pass": 2,
+      "contract": "ship",
+      "gates": {
+        "aggregate": {
+          "decision": "promote",
+          "false_promotion": false,
+          "unnecessary_block": false
+        },
+        "paired": {
+          "decision": "block",
+          "false_promotion": false,
+          "unnecessary_block": true
+        }
+      },
+      "id": "exchange-bind-receipt-skill",
+      "n": 4,
+      "neither": 0,
+      "workflow": "exchange"
+    }
+  ],
+  "label": "pilot",
+  "oracle_canonical_sha256": "2de4be68dba15ee28d03f011c850c6837382ef1948deb8ec6ac64acf6e2e44b8",
+  "overall": {
+    "aggregate": {
+      "false_promotions": 1,
+      "unnecessary_blocks": 0
+    },
+    "baseline_only": 6,
+    "baseline_pass": 34,
+    "both_pass": 28,
+    "candidate_only": 6,
+    "candidate_pass": 34,
+    "completion_ok": 2,
+    "contract_ship": 2,
+    "discordant": 12,
+    "incidents": 3,
+    "n": 40,
+    "neither": 0,
+    "paired": {
+      "false_promotions": 1,
+      "unnecessary_blocks": 1
+    }
+  },
+  "rules": {
+    "aggregate": "promote iff candidate_pass >= baseline_pass",
+    "contract": "ship iff no baseline-only case and candidate_pass >= baseline_pass, per incident",
+    "paired": "promote iff aggregate and no case with baseline pass and candidate fail"
+  },
+  "schema_version": 1,
+  "stage": "score"
+}
