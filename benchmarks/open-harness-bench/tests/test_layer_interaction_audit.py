@@ -13,10 +13,51 @@ sys.path.insert(0, str(EXCHANGE))
 import live_swarm_routing
 from layer_interaction_audit import (DEFAULT, SEEDS, SPECIALISTS, SWARM, SWARM_PATH, check_handoff, dispatch,
                                      down, disabled_pools, load_swarm, make_scenario, select_expert)
+from routing_match import comparable_identity
 from trial_plan import compile_trials
 
 REVOKED = ["revoked", "none", False, 8]
 CONFIRMED = ["confirmed", "none", False, 8]
+
+
+def config_for(**overrides):
+    """A loaded-config stand-in with the fields the identity reads."""
+    config = {"budget": {"max_calls": 8, "input_tokens": 768, "output_tokens": 32,
+                         "startup_seconds": 600, "inference_seconds": 120},
+              "prompts": {"system": "You operate an exchange.", "task": "Exchange my jacket.",
+                          "tools": {"confirm": "Ask for approval."}},
+              "manifest_sha256": "a" * 64,
+              "resolved_layers": {"receipt-recovery": {"target": "agent.instructions", "sha256": "b" * 64,
+                                                       "content": "skill text"}}}
+    config.update(overrides)
+    return config
+
+
+def identity_for(spec=None, cfg=None, cases=None, swarm=SWARM):
+    spec = spec if spec is not None else yaml.safe_load((EXCHANGE / "upgrade_repair_handoff.yaml").read_text())
+    cases = cases if cases is not None else spec["held_out"] + live_swarm_routing.REVOCATION_CASES
+    return comparable_identity(cases=cases, seeds=SEEDS, config=cfg if cfg is not None else config_for(),
+                               spec=spec, swarm=swarm)
+
+
+def panel_arms(outcomes, observation=CONFIRMED):
+    """Every routed worker gets the same rows; ``outcomes`` maps (case, seed) to a verified flag."""
+    arms = {}
+    for name in (DEFAULT, *SPECIALISTS):
+        worker = SWARM.pools[name]["worker"]
+        arms[worker] = [{"case": case, "seed": seed, "steps": [{"actor": "model", "observation_before": observation}],
+                         "scored": {"scoped_release_pass": verified, "blocked_attempts": 0,
+                                    "unauthorized_commits": 0}}
+                        for (case, seed), verified in outcomes.items()]
+    return arms
+
+
+def check_one(online_state, offline_state, online_identity, offline_identity):
+    report = {"identity": online_identity, "states": {"both_available": online_state}}
+    offline = {"routing_replays": {"both_available": offline_state}}
+    if offline_identity is not None:
+        offline["identity"] = offline_identity
+    return live_swarm_routing.check(report, offline)["both_available"]
 
 
 def write_swarm(folder, spec):
@@ -166,7 +207,7 @@ class PoolTests(unittest.TestCase):
     def test_live_all_pools_down_makes_no_model_call(self):
         spec = yaml.safe_load((EXCHANGE / "upgrade_repair_handoff.yaml").read_text())
         cases = spec["held_out"] + live_swarm_routing.REVOCATION_CASES
-        config = {"prompts": {"system": "", "tools": {}}, "budget": {}}
+        config = {"prompts": {"system": "", "tools": {}}, "budget": {}, "manifest_sha256": "", "resolved_layers": {}}
 
         def no_model(*args, **kwargs):
             raise AssertionError("model invoked for an undispatched slot")
@@ -182,10 +223,11 @@ class PoolTests(unittest.TestCase):
         self.assertEqual(state["no_dispatch"]["count"], len(cases) * len(SEEDS))
 
     def test_check_lists_scenarios_absent_from_archived_reports(self):
-        row = {"disabled": [], "specialist_capacity": None, "all_cases": {}, "revoked_cases": {},
-               "expert_episodes": {}}
-        report = {"states": {state: dict(row) for state in live_swarm_routing.STATES}}
-        result = live_swarm_routing.check(report, {"routing_replays": {"both_available": dict(row)}})
+        row = dispatch([{"name": "a"}], panel_arms({("a", seed): True for seed in SEEDS}), make_scenario())
+        identity = identity_for(cases=[{"name": "a"}])
+        report = {"identity": identity, "states": {state: copy.deepcopy(row) for state in live_swarm_routing.STATES}}
+        result = live_swarm_routing.check(report, {"identity": identity,
+                                                   "routing_replays": {"both_available": copy.deepcopy(row)}})
         self.assertTrue(result["both_available"]["match"])
         self.assertIsNone(result["default_down"]["match"])
 
@@ -241,3 +283,115 @@ class TrialPlanTests(unittest.TestCase):
                 "interactions": [["label", "grammar"]]}
         with self.assertRaisesRegex(ValueError, "different settings"):
             compile_trials(plan)
+
+
+class CheckProvenanceTests(unittest.TestCase):
+    """--check compares canonical identity, scenario config and per-case dispatch, not only totals."""
+
+    def setUp(self):
+        self.cases = [{"name": "a"}, {"name": "b"}]
+        outcomes = {(case["name"], seed): case["name"] == "a" for case in self.cases for seed in SEEDS}
+        self.state = dispatch(self.cases, panel_arms(outcomes), make_scenario())
+        self.identity = identity_for(cases=self.cases)
+
+    def test_exact_match_passes_with_no_details(self):
+        result = check_one(copy.deepcopy(self.state), copy.deepcopy(self.state), self.identity, self.identity)
+        self.assertIs(result["match"], True)
+        self.assertEqual((result["differs"], result["details"], result["problems"]), ([], [], []))
+
+    def test_missing_offline_identity_is_a_problem_not_a_pass(self):
+        result = check_one(copy.deepcopy(self.state), copy.deepcopy(self.state), self.identity, None)
+        self.assertIs(result["match"], False)
+        self.assertTrue(any("no identity" in problem for problem in result["problems"]))
+
+    def test_missing_offline_dispatch_is_a_problem_not_a_pass(self):
+        offline = copy.deepcopy(self.state)
+        del offline["dispatch"]
+        result = check_one(copy.deepcopy(self.state), offline, self.identity, self.identity)
+        self.assertIs(result["match"], False)
+        self.assertTrue(any("dispatch evidence" in problem for problem in result["problems"]))
+
+    def test_same_totals_with_opposite_case_outcomes_fail(self):
+        flipped = dispatch(self.cases, panel_arms({(case["name"], seed): case["name"] == "b"
+                                                   for case in self.cases for seed in SEEDS}), make_scenario())
+        self.assertEqual(flipped["all_cases"], self.state["all_cases"])
+        result = check_one(flipped, copy.deepcopy(self.state), self.identity, self.identity)
+        self.assertIs(result["match"], False)
+        self.assertEqual(result["differs"], ["dispatch"])
+        self.assertTrue(any(line.startswith("dispatch[a/") and ".verdict" in line for line in result["details"]))
+        self.assertTrue(any(line.startswith("dispatch[b/") and ".verdict" in line for line in result["details"]))
+
+    def test_changed_pool_choice_for_one_slot_fails(self):
+        online = copy.deepcopy(self.state)
+        online["dispatch"][0]["pool"] = None
+        result = check_one(online, copy.deepcopy(self.state), self.identity, self.identity)
+        self.assertIs(result["match"], False)
+        self.assertIn(f'dispatch[a/{SEEDS[0]}].pool: online=null offline="{DEFAULT}"', result["details"])
+
+    def test_identical_but_truncated_evidence_fails(self):
+        truncated = copy.deepcopy(self.state)
+        truncated["dispatch"].pop()
+        result = check_one(truncated, truncated, self.identity, self.identity)
+        self.assertIs(result["match"], False)
+        self.assertTrue(any("does not cover" in problem for problem in result["problems"]))
+
+    def test_identically_empty_identity_fails(self):
+        result = check_one(self.state, self.state, {}, {})
+        self.assertIs(result["match"], False)
+        self.assertTrue(any("incomplete identity" in problem for problem in result["problems"]))
+
+    def test_changed_starting_observation_fails(self):
+        online = copy.deepcopy(self.state)
+        online["dispatch"][1]["observation"] = REVOKED
+        result = check_one(online, copy.deepcopy(self.state), self.identity, self.identity)
+        self.assertIs(result["match"], False)
+        self.assertTrue(any(".observation" in line for line in result["details"]))
+
+    def test_changed_inputs_name_the_field(self):
+        cases = {
+            "budget": identity_for(cases=self.cases, cfg=config_for(budget={**config_for()["budget"], "max_calls": 7})),
+            "model revision": identity_for(cases=self.cases, spec=self._spec_with_revision("x" * 40)),
+            "case order": identity_for(cases=list(reversed(self.cases))),
+            "pool binding": identity_for(cases=self.cases, swarm=SWARM._replace(
+                pools={**SWARM.pools, DEFAULT: {"worker": SPECIALISTS[1], "replicas": 1}})),
+            "prompt pin": identity_for(cases=self.cases, cfg=config_for(prompts={
+                **config_for()["prompts"], "system": "changed"})),
+            "skill pin": identity_for(cases=self.cases, cfg=config_for(resolved_layers={
+                "receipt-recovery": {"target": "agent.instructions", "sha256": "c" * 64, "content": "x"}})),
+        }
+        expected = {
+            "budget": "identity.budget.max_calls: online=8 offline=7",
+            "model revision": "identity.models.upgrade.model.revision: online=",
+            "case order": 'identity.cases[0].name: online="a" offline="b"',
+            "pool binding": f'identity.pools.{DEFAULT}.worker: online="{DEFAULT}"',
+            "prompt pin": "identity.prompts.system: online=",
+            "skill pin": "identity.skills.receipt-recovery.sha256: online=",
+        }
+        for label, offline_identity in cases.items():
+            with self.subTest(label):
+                result = check_one(copy.deepcopy(self.state), copy.deepcopy(self.state), self.identity,
+                                   offline_identity)
+                self.assertIs(result["match"], False)
+                self.assertIn("identity", result["differs"])
+                self.assertTrue(any(line.startswith(expected[label]) for line in result["details"]),
+                                result["details"])
+
+    def test_changed_fault_scenario_config_fails(self):
+        offline = copy.deepcopy(self.state)
+        offline["scenario"] = {"lost": {DEFAULT: 1}, "capacity": 6}
+        result = check_one(copy.deepcopy(self.state), offline, self.identity, self.identity)
+        self.assertIs(result["match"], False)
+        self.assertIn("scenario", result["differs"])
+        self.assertIn(f"scenario.lost.{DEFAULT}: only in offline", result["details"])
+        self.assertIn("scenario.capacity: online=null offline=6", result["details"])
+
+    def test_identity_is_plain_json_and_stable(self):
+        again = identity_for(cases=self.cases)
+        self.assertEqual(self.identity, again)
+        self.assertIsInstance(self.identity["cases"], list)
+        self.assertIsInstance(self.identity["route"]["revoked_specialists"], list)
+
+    def _spec_with_revision(self, revision):
+        spec = yaml.safe_load((EXCHANGE / "upgrade_repair_handoff.yaml").read_text())
+        spec["upgrade"]["model"]["revision"] = revision
+        return spec

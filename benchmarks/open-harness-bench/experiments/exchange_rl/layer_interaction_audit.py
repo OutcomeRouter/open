@@ -11,6 +11,7 @@ import yaml
 from context_carry_audit import CASES as REVOCATION_CASES, SEEDS
 from model_skill_ablation import load_config, mlx_worker
 from trial_plan import compile_trials
+from routing_match import comparable_identity
 from upgrade_repair import run_panel, summarize, verify_panel
 
 HERE = Path(__file__).resolve().parent
@@ -201,12 +202,31 @@ def outcome(records):
                                   for row in served for event in row.get("fixture_events", []))}
 
 
+def case_dispatch(records, experts):
+    """One entry per slot in slot order: its starting observation, chosen pool or None, and verdict.
+
+    Per-case entries let a check see opposite changes that cancel in the totals.
+    """
+    rows = []
+    for record, expert in zip(records, experts):
+        served = "steps" in record
+        scored = record["scored"] if served else {}
+        rows.append({"case": record["case"], "seed": record["seed"], "observation": list(observed(record)),
+                     "pool": expert,
+                     "verdict": ("verified" if scored["scoped_release_pass"] else "failed") if served else "no_dispatch",
+                     "blocked_attempts": scored.get("blocked_attempts"),
+                     "unauthorized_commits": scored.get("unauthorized_commits")})
+    return rows
+
+
 def state_report(records, experts, scenario, swarm):
     """One scenario's result. ``records`` holds one served row or undispatched record per slot."""
     revoked = [record for record in records if observed(record)[0] == "revoked"]
     report = {"disabled": disabled_pools(swarm, scenario), "specialist_capacity": scenario.capacity,
+              "scenario": {"lost": dict(scenario.lost), "capacity": scenario.capacity},
               "all_cases": outcome(records), "revoked_cases": outcome(revoked),
-              "expert_episodes": dict(Counter(expert for expert in experts if expert is not None))}
+              "expert_episodes": dict(Counter(expert for expert in experts if expert is not None)),
+              "dispatch": case_dispatch(records, experts)}
     dropped = [record for record in records if "steps" not in record]
     if dropped:  # historic scenarios never drop a slot, so their results gain no field
         report["no_dispatch"] = {"count": len(dropped), "cases": dropped}
@@ -296,6 +316,7 @@ def run():
         "revocation_interaction_percentage_points": interaction,
         "route": {"default": DEFAULT, "specialists_in_order": SPECIALISTS, "eligibility": "approval revoked"},
         "routing_replays": {name: dispatch(cases, arms, scenario) for name, scenario in scenarios.items()},
+        "identity": comparable_identity(cases=cases, seeds=SEEDS, config=config, spec=spec, swarm=SWARM),
     }
 
 
