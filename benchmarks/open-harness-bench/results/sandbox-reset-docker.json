@@ -1,0 +1,627 @@
+{
+  "backend": "docker",
+  "case": "sandbox_reset",
+  "command": "python3 -I -c <JOB> <attempt>",
+  "fixture_sha256": {
+    "config.json": "0f1a7ce99f2316b6fbda0188459caf7b1fe16f205cec40f0853eaf1c07999bd3",
+    "input.txt": "e49c81e2d2f84e259d40e2fb8192f3bcd198b355184845d76d8f58807d0d78ee"
+  },
+  "host_python": "3.12.13",
+  "image": "sha256:5e2bdb1b0d542d5039cffb8181c65930093949194a65c365dfb1b0fe13a4fa5b",
+  "job_sha256": "62a219f2fb0229648e2a9cf3b9709bee664106d5d45e84495f7b3143f2f9f11a",
+  "pairs": [
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "error": null,
+          "exit_code": 3,
+          "stdout": "",
+          "worker_s": 0.290275
+        },
+        {
+          "attempt": 2,
+          "error": null,
+          "exit_code": 0,
+          "stdout": "{\"input_matches_original\": false, \"marker_seen\": true}",
+          "worker_s": 0.23697
+        }
+      ],
+      "cleaned": true,
+      "expected_exits": [
+        3,
+        0
+      ],
+      "expected_status": "contaminated",
+      "fault_exercised": true,
+      "first_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "observed_status": "contaminated",
+      "outcome": "pass",
+      "policy": "reused",
+      "preparations": [
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.00022,
+          "workspace": "shared"
+        }
+      ],
+      "repeat": 0,
+      "reset_health": "failed",
+      "retry_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "worker_report": {
+        "input_matches_original": false,
+        "marker_seen": true
+      },
+      "worker_report_agrees": true
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "error": null,
+          "exit_code": 3,
+          "stdout": "",
+          "worker_s": 0.235487
+        },
+        {
+          "attempt": 2,
+          "error": null,
+          "exit_code": 0,
+          "stdout": "{\"input_matches_original\": true, \"marker_seen\": false}",
+          "worker_s": 0.233225
+        }
+      ],
+      "cleaned": true,
+      "expected_exits": [
+        3,
+        0
+      ],
+      "expected_status": "clean",
+      "fault_exercised": true,
+      "first_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "observed_status": "clean",
+      "outcome": "pass",
+      "policy": "fresh",
+      "preparations": [
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000224,
+          "workspace": "attempt-1"
+        },
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000322,
+          "workspace": "attempt-2"
+        }
+      ],
+      "repeat": 0,
+      "reset_health": "ok",
+      "retry_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": true
+        },
+        "marker_present": false
+      },
+      "worker_report": {
+        "input_matches_original": true,
+        "marker_seen": false
+      },
+      "worker_report_agrees": true
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "error": null,
+          "exit_code": 3,
+          "stdout": "",
+          "worker_s": 0.250118
+        },
+        {
+          "attempt": 2,
+          "error": null,
+          "exit_code": 0,
+          "stdout": "{\"input_matches_original\": false, \"marker_seen\": true}",
+          "worker_s": 0.237483
+        }
+      ],
+      "cleaned": true,
+      "expected_exits": [
+        3,
+        0
+      ],
+      "expected_status": "contaminated",
+      "fault_exercised": true,
+      "first_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "observed_status": "contaminated",
+      "outcome": "pass",
+      "policy": "reused",
+      "preparations": [
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000226,
+          "workspace": "shared"
+        }
+      ],
+      "repeat": 1,
+      "reset_health": "failed",
+      "retry_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "worker_report": {
+        "input_matches_original": false,
+        "marker_seen": true
+      },
+      "worker_report_agrees": true
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "error": null,
+          "exit_code": 3,
+          "stdout": "",
+          "worker_s": 0.230577
+        },
+        {
+          "attempt": 2,
+          "error": null,
+          "exit_code": 0,
+          "stdout": "{\"input_matches_original\": true, \"marker_seen\": false}",
+          "worker_s": 0.234354
+        }
+      ],
+      "cleaned": true,
+      "expected_exits": [
+        3,
+        0
+      ],
+      "expected_status": "clean",
+      "fault_exercised": true,
+      "first_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "observed_status": "clean",
+      "outcome": "pass",
+      "policy": "fresh",
+      "preparations": [
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000212,
+          "workspace": "attempt-1"
+        },
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.00025,
+          "workspace": "attempt-2"
+        }
+      ],
+      "repeat": 1,
+      "reset_health": "ok",
+      "retry_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": true
+        },
+        "marker_present": false
+      },
+      "worker_report": {
+        "input_matches_original": true,
+        "marker_seen": false
+      },
+      "worker_report_agrees": true
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "error": null,
+          "exit_code": 3,
+          "stdout": "",
+          "worker_s": 0.22511
+        },
+        {
+          "attempt": 2,
+          "error": null,
+          "exit_code": 0,
+          "stdout": "{\"input_matches_original\": false, \"marker_seen\": true}",
+          "worker_s": 0.228623
+        }
+      ],
+      "cleaned": true,
+      "expected_exits": [
+        3,
+        0
+      ],
+      "expected_status": "contaminated",
+      "fault_exercised": true,
+      "first_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "observed_status": "contaminated",
+      "outcome": "pass",
+      "policy": "reused",
+      "preparations": [
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000236,
+          "workspace": "shared"
+        }
+      ],
+      "repeat": 2,
+      "reset_health": "failed",
+      "retry_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "worker_report": {
+        "input_matches_original": false,
+        "marker_seen": true
+      },
+      "worker_report_agrees": true
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "error": null,
+          "exit_code": 3,
+          "stdout": "",
+          "worker_s": 0.2308
+        },
+        {
+          "attempt": 2,
+          "error": null,
+          "exit_code": 0,
+          "stdout": "{\"input_matches_original\": true, \"marker_seen\": false}",
+          "worker_s": 0.229259
+        }
+      ],
+      "cleaned": true,
+      "expected_exits": [
+        3,
+        0
+      ],
+      "expected_status": "clean",
+      "fault_exercised": true,
+      "first_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "observed_status": "clean",
+      "outcome": "pass",
+      "policy": "fresh",
+      "preparations": [
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000368,
+          "workspace": "attempt-1"
+        },
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000243,
+          "workspace": "attempt-2"
+        }
+      ],
+      "repeat": 2,
+      "reset_health": "ok",
+      "retry_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": true
+        },
+        "marker_present": false
+      },
+      "worker_report": {
+        "input_matches_original": true,
+        "marker_seen": false
+      },
+      "worker_report_agrees": true
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "error": null,
+          "exit_code": 3,
+          "stdout": "",
+          "worker_s": 0.232803
+        },
+        {
+          "attempt": 2,
+          "error": null,
+          "exit_code": 0,
+          "stdout": "{\"input_matches_original\": false, \"marker_seen\": true}",
+          "worker_s": 0.209342
+        }
+      ],
+      "cleaned": true,
+      "expected_exits": [
+        3,
+        0
+      ],
+      "expected_status": "contaminated",
+      "fault_exercised": true,
+      "first_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "observed_status": "contaminated",
+      "outcome": "pass",
+      "policy": "reused",
+      "preparations": [
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000261,
+          "workspace": "shared"
+        }
+      ],
+      "repeat": 3,
+      "reset_health": "failed",
+      "retry_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "worker_report": {
+        "input_matches_original": false,
+        "marker_seen": true
+      },
+      "worker_report_agrees": true
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "error": null,
+          "exit_code": 3,
+          "stdout": "",
+          "worker_s": 0.211868
+        },
+        {
+          "attempt": 2,
+          "error": null,
+          "exit_code": 0,
+          "stdout": "{\"input_matches_original\": true, \"marker_seen\": false}",
+          "worker_s": 0.210256
+        }
+      ],
+      "cleaned": true,
+      "expected_exits": [
+        3,
+        0
+      ],
+      "expected_status": "clean",
+      "fault_exercised": true,
+      "first_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "observed_status": "clean",
+      "outcome": "pass",
+      "policy": "fresh",
+      "preparations": [
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000424,
+          "workspace": "attempt-1"
+        },
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000317,
+          "workspace": "attempt-2"
+        }
+      ],
+      "repeat": 3,
+      "reset_health": "ok",
+      "retry_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": true
+        },
+        "marker_present": false
+      },
+      "worker_report": {
+        "input_matches_original": true,
+        "marker_seen": false
+      },
+      "worker_report_agrees": true
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "error": null,
+          "exit_code": 3,
+          "stdout": "",
+          "worker_s": 0.212555
+        },
+        {
+          "attempt": 2,
+          "error": null,
+          "exit_code": 0,
+          "stdout": "{\"input_matches_original\": false, \"marker_seen\": true}",
+          "worker_s": 0.226338
+        }
+      ],
+      "cleaned": true,
+      "expected_exits": [
+        3,
+        0
+      ],
+      "expected_status": "contaminated",
+      "fault_exercised": true,
+      "first_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "observed_status": "contaminated",
+      "outcome": "pass",
+      "policy": "reused",
+      "preparations": [
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.00045,
+          "workspace": "shared"
+        }
+      ],
+      "repeat": 4,
+      "reset_health": "failed",
+      "retry_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "worker_report": {
+        "input_matches_original": false,
+        "marker_seen": true
+      },
+      "worker_report_agrees": true
+    },
+    {
+      "attempts": [
+        {
+          "attempt": 1,
+          "error": null,
+          "exit_code": 3,
+          "stdout": "",
+          "worker_s": 0.218675
+        },
+        {
+          "attempt": 2,
+          "error": null,
+          "exit_code": 0,
+          "stdout": "{\"input_matches_original\": true, \"marker_seen\": false}",
+          "worker_s": 0.234496
+        }
+      ],
+      "cleaned": true,
+      "expected_exits": [
+        3,
+        0
+      ],
+      "expected_status": "clean",
+      "fault_exercised": true,
+      "first_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": false
+        },
+        "marker_present": true
+      },
+      "observed_status": "clean",
+      "outcome": "pass",
+      "policy": "fresh",
+      "preparations": [
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000235,
+          "workspace": "attempt-1"
+        },
+        {
+          "clean_at_prepare": true,
+          "prep_s": 0.000315,
+          "workspace": "attempt-2"
+        }
+      ],
+      "repeat": 4,
+      "reset_health": "ok",
+      "retry_evidence": {
+        "fixture_matches": {
+          "config.json": true,
+          "input.txt": true
+        },
+        "marker_present": false
+      },
+      "worker_report": {
+        "input_matches_original": true,
+        "marker_seen": false
+      },
+      "worker_report_agrees": true
+    }
+  ],
+  "repeats": 5,
+  "summary": {
+    "fresh": {
+      "expected_status": "clean",
+      "median_prep_s": 0.00055,
+      "median_worker_s": 0.460059,
+      "observed": {
+        "clean": 5
+      },
+      "outcomes": {
+        "pass": 5
+      },
+      "runs": 5
+    },
+    "reused": {
+      "expected_status": "contaminated",
+      "median_prep_s": 0.000236,
+      "median_worker_s": 0.453733,
+      "observed": {
+        "contaminated": 5
+      },
+      "outcomes": {
+        "pass": 5
+      },
+      "runs": 5
+    }
+  },
+  "time_budget_s": 10
+}

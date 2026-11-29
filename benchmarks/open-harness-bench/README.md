@@ -1,8 +1,32 @@
 # Open Harness Bench
 
-How do you tell whether a coding agent solved a task or just learned the examples? Give two workers the same FizzBuzz task. Both pass the examples in the prompt. Only one handles the larger inputs that the scorer tests afterward.
+Open Harness Bench measures what changes when you replace one part of an agent harness. Keep the cases, budgets, verifier, and other harness settings fixed while you swap a model, context policy, tool policy, or route. Compare case outcomes to find regressions and see which edits need to ship together.
 
-This public [OutcomeRouter](https://outcomerouter.ai) benchmark includes the task, both workers, the scorer, and 539 more tasks. The two demo workers are scripts, so anyone can reproduce the difference without a model account.
+The benchmark also includes 540 coding tasks, including a FizzBuzz scoring demo with two scripted workers. Both pass the visible examples. Only one passes the withheld checks on larger inputs.
+
+## Replay the layer experiment
+
+An exchange worker takes over after the customer revokes approval. The baseline carries the previous worker's history and leaves actions unfiltered. With Qwen3-4B-Instruct-2507, dropping that history alone and adding an action filter alone each passed 0/32 episodes. Combining the edits passed 32/32. With Qwen3-1.7B, dropping the history alone passed 16/32 and both edits passed 32/32. Each model ran on the same 16 simulator cases with two sampling seeds. [Qwen3-4B actions and verdicts](results/prefix-interaction-probe.json) · [Qwen3-1.7B actions and verdicts](results/prefix-interaction-probe-deployed.json)
+
+Clone the repository and run these commands from `benchmarks/open-harness-bench` with `uv`. The replay applies the saved tool actions in the simulator on a CPU. A successful replay produces an empty diff.
+
+```sh
+uv run --python 3.12 --with pyyaml python experiments/exchange_rl/prefix_interaction_probe.py \
+  --replay results/prefix-interaction-probe.json --out /tmp/ohb-prefix-replay.json
+diff results/prefix-interaction-probe.json /tmp/ohb-prefix-replay.json
+```
+
+## Check a routing change
+
+This separate experiment switches worker pools off and checks which requests can still run. Compare the saved live and offline reports on a CPU.
+
+```sh
+uv run --python 3.12 --with pyyaml python experiments/exchange_rl/live_swarm_routing.py \
+  --live-report results/swarm-default-outage-live.json \
+  --check results/swarm-default-outage-offline.json --out /tmp/ohb-routing-check.json
+```
+
+The check compares cases, seeds, worker bindings, budgets, outage settings, and the selected pool and verdict for each of 150 outcomes. It exits nonzero when evidence is missing or a field differs. [Routing report](results/swarm-default-outage-live.json)
 
 ## Compare a model upgrade
 

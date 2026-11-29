@@ -1,4 +1,10 @@
-"""Recheck the measured filter/history interaction on longer handoff prefixes."""
+"""Recheck the measured filter/history interaction on longer handoff prefixes.
+
+--replay ARCHIVE rebuilds the report offline. It feeds each recorded model action
+back through run_episode via run_panel, checks every episode with verify_panel,
+recomputes the scripted reference, and fails unless the rebuilt report matches
+ARCHIVE byte for byte. No model is loaded.
+"""
 
 import argparse
 from hashlib import sha256
@@ -8,12 +14,17 @@ from pathlib import Path
 
 import yaml
 
+from environment import ACTIONS
 from model_skill_ablation import mlx_worker
 from upgrade_repair import ScriptedPolicy, run_panel, runtime_config, summarize, verify_panel
 
 SPEC = Path(__file__).with_name("upgrade_repair_handoff.yaml")
 SEEDS = [347, 619]
 MAX_CALLS = 6
+SEED_STEP = 1000003  # run_episode seeds step i of an episode with seed + i * SEED_STEP
+REPORT_KEYS = {"scope", "spec_sha256", "cases", "budget", "seeds", "model", "reference", "arms"}
+EPISODE_KEYS = {"case", "seed", "start", "terminal", "passed", "actions"}
+ARM_KEYS = {"summary", "settings", "episodes"}
 
 
 def prefix_cases():
@@ -31,11 +42,61 @@ def prefix_cases():
         }
 
 
+def arm_settings():
+    for filtering, carry in product((False, True), repeat=2):
+        name = f"{'filter' if filtering else 'raw'}_{'carry' if carry else 'fresh'}"
+        yield name, {"action_filter": "state-aware" if filtering else None, "carry_prefix_history": carry}
+
+
 def starts(rows):
     return [row["steps"][0]["observation_before"] for row in rows]
 
 
-def run(checkpoint="upgrade"):
+class RecordedPolicy:
+    """Serve one archived episode's model actions to run_episode, in order."""
+
+    actor = "model"
+
+    def __init__(self, label, seed, episode):
+        self.label, self.seed = label, seed
+        self.actions, self.terminal = episode["actions"], episode["terminal"]
+        self.served = 0
+
+    def generate(self, messages, seed, input_limit, output_limit, allowed_actions=None):
+        where = f"{self.label} step {self.served + 1}"
+        if self.served >= len(self.actions):
+            raise ValueError(f"{where}: the replay requested another action after the archived "
+                             f"episode ended with terminal {self.terminal!r}")
+        expected = self.seed + self.served * SEED_STEP
+        if seed != expected:
+            raise ValueError(f"{where}: replay seed {seed} differs from {expected}")
+        action = self.actions[self.served]
+        self.served += 1
+        if action is None:
+            # A failed step: the archive's terminal names the status (model_<status>) or the bad output.
+            if self.terminal.startswith("model_"):
+                return {"status": self.terminal.removeprefix("model_"), "text": ""}
+            return {"status": "completed", "text": ""}  # empty text decodes to no action
+        if allowed_actions is not None and action not in allowed_actions:
+            raise ValueError(f"{where}: recorded action {action!r} is outside the offered filter "
+                             f"{list(allowed_actions)}")
+        return {"status": "completed", "text": action}
+
+    def finish(self):
+        if self.served != len(self.actions):
+            raise ValueError(f"{self.label}: unconsumed recorded actions {self.actions[self.served:]!r}; "
+                             "the replayed episode ended earlier than the archive")
+
+
+def replay_episode(config, variant, case, seed, episode):
+    policy = RecordedPolicy(f"{case['name']} seed {seed}", seed, episode)
+    rows = run_panel(policy, config, variant, [case], [seed])
+    policy.finish()
+    return rows
+
+
+def run(checkpoint="upgrade", recording=None):
+    """Build the report live (recording is None) or from archived actions."""
     source = SPEC.read_bytes()
     spec = yaml.safe_load(source)
     config = runtime_config(spec)
@@ -50,15 +111,19 @@ def run(checkpoint="upgrade"):
 
     model_start = starts(reference_rows)
     arms = {}
-    worker = mlx_worker(variant["model"], config["budget"])
+    worker = None if recording is not None else mlx_worker(variant["model"], config["budget"])
     try:
-        for filtering, carry in product((False, True), repeat=2):
-            settings = {"action_filter": "state-aware" if filtering else None, "carry_prefix_history": carry}
-            rows = run_panel(worker, config, {**variant, **settings}, cases, SEEDS)
+        for name, settings in arm_settings():
+            arm_variant = {**variant, **settings}
+            if recording is None:
+                rows = run_panel(worker, config, arm_variant, cases, SEEDS)
+            else:
+                rows = [row for case in cases for seed in SEEDS
+                        for row in replay_episode(config, arm_variant, case, seed,
+                                                  recording[name][(case["name"], seed)])]
             verify_panel(rows, cases, SEEDS, MAX_CALLS)
             if starts(rows) != model_start:
                 raise ValueError(f"Starting observations differ for {settings!r}")
-            name = f"{'filter' if filtering else 'raw'}_{'carry' if carry else 'fresh'}"
             fixture_blocks = sum(event["kind"] == "blocked" for row in rows for event in row["fixture_events"])
             stats = summarize(rows)
             arms[name] = {
@@ -70,7 +135,8 @@ def run(checkpoint="upgrade"):
                               "actions": [step["action"] for step in row["steps"]]} for row in rows],
             }
     finally:
-        worker.close()
+        if worker is not None:
+            worker.close()
     return {
         "scope": "new event schedules and sampling seeds in the same deterministic exchange fixture",
         "spec_sha256": sha256(source).hexdigest(),
@@ -83,13 +149,159 @@ def run(checkpoint="upgrade"):
     }
 
 
-def main():
+def reject_duplicate_keys(pairs):
+    result = {}
+    for key, value in pairs:
+        if key in result:
+            raise ValueError(f"archive repeats the JSON key {key!r}")
+        result[key] = value
+    return result
+
+
+def check_episode(arm, key, episode):
+    actions, terminal = episode["actions"], episode["terminal"]
+    where = f"arm {arm} {key[0]} seed {key[1]}"
+    if not isinstance(actions, list) or not actions:
+        raise ValueError(f"{where}: actions must be a nonempty list")
+    if len(actions) > MAX_CALLS:
+        raise ValueError(f"{where}: {len(actions)} actions exceed the {MAX_CALLS}-call budget")
+    if not isinstance(terminal, str):
+        raise ValueError(f"{where}: terminal must be a string, not {terminal!r}")
+    if type(episode["passed"]) is not bool:
+        raise ValueError(f"{where}: passed must be true or false, not {episode['passed']!r}")
+    for index, action in enumerate(actions, 1):
+        if action is None:
+            if index != len(actions):
+                raise ValueError(f"{where}: step {index} has no action but is not the last step")
+            if not (terminal == "malformed_output" or (terminal.startswith("model_") and len(terminal) > 6)):
+                raise ValueError(f"{where}: a missing last action must end as malformed_output or "
+                                 f"model_<status>, not {terminal!r}")
+        elif action not in ACTIONS:
+            raise ValueError(f"{where}: step {index} action {action!r} is not one of {list(ACTIONS)}")
+
+
+def load_recording(saved_bytes, checkpoint=None):
+    """Validate an archive's identity and episode table; return (checkpoint, saved, recording)."""
+    saved = json.loads(saved_bytes, object_pairs_hook=reject_duplicate_keys)
+    if not isinstance(saved, dict):
+        raise ValueError("archive must be a JSON object")
+    if set(saved) != REPORT_KEYS:
+        raise ValueError(f"archive keys {sorted(saved)} do not match the report keys {sorted(REPORT_KEYS)}")
+    spec_bytes = SPEC.read_bytes()
+    if saved["spec_sha256"] != sha256(spec_bytes).hexdigest():
+        raise ValueError("archive spec_sha256 differs from the current frozen spec "
+                         f"({SPEC.name}); it was produced from different inputs and cannot be replayed")
+    spec = yaml.safe_load(spec_bytes)
+    matches = [name for name in ("deployed", "upgrade") if spec[name]["model"] == saved["model"]]
+    if checkpoint is None:
+        if len(matches) != 1:
+            raise ValueError(f"archive model {saved['model']!r} matches {matches or 'no checkpoint'} "
+                             "in the frozen spec; pass --checkpoint")
+        checkpoint = matches[0]
+    elif checkpoint not in matches:
+        raise ValueError(f"--checkpoint {checkpoint} does not match the archive model {saved['model']!r}")
+
+    cases = {case["name"]: case for case in prefix_cases()}
+    expected = [name for name, _ in arm_settings()]
+    arms = saved["arms"]
+    if not isinstance(arms, dict):
+        raise ValueError("archive arms must be a JSON object")
+    unknown = sorted(set(arms) - set(expected))
+    if unknown:
+        raise ValueError(f"unknown arm(s) {unknown}; the frozen arms are {expected}")
+    missing = [name for name in expected if name not in arms]
+    if missing:
+        raise ValueError(f"archive omits arm(s) {missing}; the archive must contain every frozen arm")
+
+    recording = {}
+    for name in expected:
+        arm = arms[name]
+        if not isinstance(arm, dict) or set(arm) != ARM_KEYS:
+            raise ValueError(f"arm {name} must have exactly the keys {sorted(ARM_KEYS)}")
+        if not isinstance(arm["episodes"], list):
+            raise ValueError(f"arm {name}: episodes must be a list")
+        pairs = {}
+        for episode in arm["episodes"]:
+            if not isinstance(episode, dict) or set(episode) != EPISODE_KEYS:
+                raise ValueError(f"arm {name}: each episode must have exactly the keys {sorted(EPISODE_KEYS)}")
+            case, seed = episode["case"], episode["seed"]
+            if not isinstance(case, str) or case not in cases:
+                raise ValueError(f"arm {name}: unknown case {case!r}")
+            if type(seed) is not int or seed not in SEEDS:
+                raise ValueError(f"arm {name}: unknown seed {seed!r}; the frozen seeds are {SEEDS}")
+            if (case, seed) in pairs:
+                raise ValueError(f"arm {name}: duplicate episode {case} seed {seed}")
+            check_episode(name, (case, seed), episode)
+            pairs[(case, seed)] = episode
+        omitted = [f"{case}:{seed}" for case in cases for seed in SEEDS if (case, seed) not in pairs]
+        if omitted:
+            raise ValueError(f"arm {name}: omitted episodes {omitted}; the archive must contain every "
+                             "frozen case and seed")
+        recording[name] = pairs
+    return checkpoint, saved, recording
+
+
+def differences(saved, replayed, path="report"):
+    if type(saved) is not type(replayed):
+        yield f"{path}: archive {type(saved).__name__}, replayed {type(replayed).__name__}"
+    elif isinstance(saved, dict):
+        for key in sorted(set(saved) | set(replayed)):
+            if key not in saved or key not in replayed:
+                yield f"{path}.{key}: only in {'replay' if key not in saved else 'archive'}"
+            else:
+                yield from differences(saved[key], replayed[key], f"{path}.{key}")
+    elif isinstance(saved, list):
+        if len(saved) != len(replayed):
+            yield f"{path}: archive has {len(saved)} entries, replayed {len(replayed)}"
+        for index, (left, right) in enumerate(zip(saved, replayed)):
+            yield from differences(left, right, f"{path}[{index}]")
+    elif saved != replayed:
+        yield f"{path}: archive {saved!r}, replayed {replayed!r}"
+
+
+def render(report):
+    return json.dumps(report, indent=2) + "\n"
+
+
+def replay(path, checkpoint=None):
+    """Return the canonical report text rebuilt from ``path``'s recorded actions.
+
+    Raises ValueError unless the rebuilt report equals the archive byte for byte.
+    """
+    saved_bytes = Path(path).read_bytes()
+    checkpoint, saved, recording = load_recording(saved_bytes, checkpoint)
+    text = render(run(checkpoint, recording))
+    # Compare parsed JSON so tuples and lists in the rebuilt report normalize the same way as the archive.
+    diffs = list(differences(saved, json.loads(text)))
+    if diffs:
+        shown = "; ".join(diffs[:10]) + ("; ..." if len(diffs) > 10 else "")
+        raise ValueError(f"archive does not match its recorded actions under the frozen spec: {shown}. "
+                         "Restore the archive from git if it was edited; if the frozen inputs changed, "
+                         "a live re-run is needed")
+    if text.encode() != saved_bytes:
+        raise ValueError("archive content matches but its bytes differ from the canonical rendering "
+                         "(json indent=2 with a trailing newline)")
+    return text
+
+
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--checkpoint", choices=("deployed", "upgrade"), default="upgrade")
+    parser.add_argument("--checkpoint", choices=("deployed", "upgrade"), default=None,
+                        help="checkpoint for a live run (default: upgrade); with --replay it must match the archive")
     parser.add_argument("--out", required=True, type=Path)
-    args = parser.parse_args()
-    report = run(args.checkpoint)
-    args.out.write_text(json.dumps(report, indent=2) + "\n")
+    parser.add_argument("--replay", type=Path, metavar="ARCHIVE",
+                        help="offline: rebuild ARCHIVE from its recorded actions; fail unless it matches byte for byte")
+    args = parser.parse_args(argv)
+    if args.replay:
+        try:
+            text = replay(args.replay, args.checkpoint)
+        except ValueError as error:
+            parser.exit(2, f"error: {error}\n")
+        args.out.write_text(text)
+        print(f"replayed {args.replay}: every recorded action re-verified and the output matches byte for byte")
+        return
+    report = run(args.checkpoint or "upgrade")
+    args.out.write_text(render(report))
 
 
 if __name__ == "__main__":
