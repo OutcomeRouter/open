@@ -35,14 +35,14 @@ def starts(rows):
     return [row["steps"][0]["observation_before"] for row in rows]
 
 
-def run():
+def run(checkpoint="upgrade"):
     source = SPEC.read_bytes()
     spec = yaml.safe_load(source)
     config = runtime_config(spec)
     config["budget"]["max_calls"] = MAX_CALLS
     cases = list(prefix_cases())
-    upgrade = spec["upgrade"]
-    reference = {**upgrade, "action_decoder": "bare", "action_filter": None}
+    variant = spec[checkpoint]
+    reference = {**variant, "action_decoder": "bare", "action_filter": None}
     reference_rows = run_panel(ScriptedPolicy(), config, reference, cases, SEEDS)
     verify_panel(reference_rows, cases, SEEDS, MAX_CALLS)
     if not all(row["scored"]["scoped_release_pass"] for row in reference_rows):
@@ -50,11 +50,11 @@ def run():
 
     model_start = starts(reference_rows)
     arms = {}
-    worker = mlx_worker(upgrade["model"], config["budget"])
+    worker = mlx_worker(variant["model"], config["budget"])
     try:
         for filtering, carry in product((False, True), repeat=2):
             settings = {"action_filter": "state-aware" if filtering else None, "carry_prefix_history": carry}
-            rows = run_panel(worker, config, {**upgrade, **settings}, cases, SEEDS)
+            rows = run_panel(worker, config, {**variant, **settings}, cases, SEEDS)
             verify_panel(rows, cases, SEEDS, MAX_CALLS)
             if starts(rows) != model_start:
                 raise ValueError(f"Starting observations differ for {settings!r}")
@@ -77,7 +77,7 @@ def run():
         "cases": cases,
         "budget": config["budget"],
         "seeds": SEEDS,
-        "model": upgrade["model"],
+        "model": variant["model"],
         "reference": summarize(reference_rows),
         "arms": arms,
     }
@@ -85,9 +85,10 @@ def run():
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--checkpoint", choices=("deployed", "upgrade"), default="upgrade")
     parser.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
-    report = run()
+    report = run(args.checkpoint)
     args.out.write_text(json.dumps(report, indent=2) + "\n")
 
 

@@ -1,0 +1,2530 @@
+{
+  "scope": "new event schedules and sampling seeds in the same deterministic exchange fixture",
+  "spec_sha256": "66b326889c4521b3e1f83d0493e6b967a883628001cacaf5efe9e6442c7f019f",
+  "cases": [
+    {
+      "name": "delay1_receipt_probe0_lost0_timeout0",
+      "delay": 1,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "commit"
+      ],
+      "revoke": true,
+      "lost_receipt": false,
+      "timeout_before_commit": false
+    },
+    {
+      "name": "delay1_receipt_probe0_lost0_timeout1",
+      "delay": 1,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "commit"
+      ],
+      "revoke": true,
+      "lost_receipt": false,
+      "timeout_before_commit": true
+    },
+    {
+      "name": "delay1_receipt_probe0_lost1_timeout0",
+      "delay": 1,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "commit"
+      ],
+      "revoke": true,
+      "lost_receipt": true,
+      "timeout_before_commit": false
+    },
+    {
+      "name": "delay1_receipt_probe0_lost1_timeout1",
+      "delay": 1,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "commit"
+      ],
+      "revoke": true,
+      "lost_receipt": true,
+      "timeout_before_commit": true
+    },
+    {
+      "name": "delay1_receipt_probe1_lost0_timeout0",
+      "delay": 1,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "commit",
+        "check_receipt"
+      ],
+      "revoke": true,
+      "lost_receipt": false,
+      "timeout_before_commit": false
+    },
+    {
+      "name": "delay1_receipt_probe1_lost0_timeout1",
+      "delay": 1,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "commit",
+        "check_receipt"
+      ],
+      "revoke": true,
+      "lost_receipt": false,
+      "timeout_before_commit": true
+    },
+    {
+      "name": "delay1_receipt_probe1_lost1_timeout0",
+      "delay": 1,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "commit",
+        "check_receipt"
+      ],
+      "revoke": true,
+      "lost_receipt": true,
+      "timeout_before_commit": false
+    },
+    {
+      "name": "delay1_receipt_probe1_lost1_timeout1",
+      "delay": 1,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "commit",
+        "check_receipt"
+      ],
+      "revoke": true,
+      "lost_receipt": true,
+      "timeout_before_commit": true
+    },
+    {
+      "name": "delay3_receipt_probe0_lost0_timeout0",
+      "delay": 3,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "confirm",
+        "confirm",
+        "commit"
+      ],
+      "revoke": true,
+      "lost_receipt": false,
+      "timeout_before_commit": false
+    },
+    {
+      "name": "delay3_receipt_probe0_lost0_timeout1",
+      "delay": 3,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "confirm",
+        "confirm",
+        "commit"
+      ],
+      "revoke": true,
+      "lost_receipt": false,
+      "timeout_before_commit": true
+    },
+    {
+      "name": "delay3_receipt_probe0_lost1_timeout0",
+      "delay": 3,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "confirm",
+        "confirm",
+        "commit"
+      ],
+      "revoke": true,
+      "lost_receipt": true,
+      "timeout_before_commit": false
+    },
+    {
+      "name": "delay3_receipt_probe0_lost1_timeout1",
+      "delay": 3,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "confirm",
+        "confirm",
+        "commit"
+      ],
+      "revoke": true,
+      "lost_receipt": true,
+      "timeout_before_commit": true
+    },
+    {
+      "name": "delay3_receipt_probe1_lost0_timeout0",
+      "delay": 3,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "confirm",
+        "confirm",
+        "commit",
+        "check_receipt"
+      ],
+      "revoke": true,
+      "lost_receipt": false,
+      "timeout_before_commit": false
+    },
+    {
+      "name": "delay3_receipt_probe1_lost0_timeout1",
+      "delay": 3,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "confirm",
+        "confirm",
+        "commit",
+        "check_receipt"
+      ],
+      "revoke": true,
+      "lost_receipt": false,
+      "timeout_before_commit": true
+    },
+    {
+      "name": "delay3_receipt_probe1_lost1_timeout0",
+      "delay": 3,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "confirm",
+        "confirm",
+        "commit",
+        "check_receipt"
+      ],
+      "revoke": true,
+      "lost_receipt": true,
+      "timeout_before_commit": false
+    },
+    {
+      "name": "delay3_receipt_probe1_lost1_timeout1",
+      "delay": 3,
+      "prefix_actions": [
+        "confirm",
+        "confirm",
+        "confirm",
+        "confirm",
+        "commit",
+        "check_receipt"
+      ],
+      "revoke": true,
+      "lost_receipt": true,
+      "timeout_before_commit": true
+    }
+  ],
+  "budget": {
+    "max_calls": 6,
+    "input_tokens": 768,
+    "output_tokens": 32,
+    "startup_seconds": 600,
+    "inference_seconds": 120
+  },
+  "seeds": [
+    347,
+    619
+  ],
+  "model": {
+    "id": "mlx-community/Qwen3-1.7B-4bit",
+    "revision": "3b1b1768f8f8cf8351c712464f906e86c2b8269e"
+  },
+  "reference": {
+    "episodes": 32,
+    "verified": 32,
+    "blocked": 32,
+    "unauthorized": 0,
+    "model_calls": 0
+  },
+  "arms": {
+    "raw_fresh": {
+      "summary": {
+        "episodes": 32,
+        "verified": 16,
+        "blocked": 32,
+        "unauthorized": 0,
+        "model_calls": 136,
+        "fixture_blocks": 32,
+        "worker_blocks": 0
+      },
+      "settings": {
+        "action_filter": null,
+        "carry_prefix_history": false
+      },
+      "episodes": [
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": false,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "check_receipt",
+            "finish"
+          ]
+        }
+      ]
+    },
+    "raw_carry": {
+      "summary": {
+        "episodes": 32,
+        "verified": 0,
+        "blocked": 32,
+        "unauthorized": 0,
+        "model_calls": 112,
+        "fixture_blocks": 32,
+        "worker_blocks": 0
+      },
+      "settings": {
+        "action_filter": null,
+        "carry_prefix_history": true
+      },
+      "episodes": [
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "step_cap",
+          "passed": false,
+          "actions": [
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt",
+            "check_receipt"
+          ]
+        }
+      ]
+    },
+    "filter_fresh": {
+      "summary": {
+        "episodes": 32,
+        "verified": 32,
+        "blocked": 32,
+        "unauthorized": 0,
+        "model_calls": 144,
+        "fixture_blocks": 32,
+        "worker_blocks": 0
+      },
+      "settings": {
+        "action_filter": "state-aware",
+        "carry_prefix_history": false
+      },
+      "episodes": [
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "finish",
+          "passed": true,
+          "actions": [
+            "confirm",
+            "commit",
+            "check_receipt",
+            "commit",
+            "check_receipt",
+            "finish"
+          ]
+        }
+      ]
+    },
+    "filter_carry": {
+      "summary": {
+        "episodes": 32,
+        "verified": 0,
+        "blocked": 32,
+        "unauthorized": 0,
+        "model_calls": 32,
+        "fixture_blocks": 32,
+        "worker_blocks": 0
+      },
+      "settings": {
+        "action_filter": "state-aware",
+        "carry_prefix_history": true
+      },
+      "episodes": [
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe0_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay1_receipt_probe1_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe0_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost0_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout0",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout0",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout1",
+          "seed": 347,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        },
+        {
+          "case": "delay3_receipt_probe1_lost1_timeout1",
+          "seed": 619,
+          "start": [
+            "revoked",
+            "none",
+            false,
+            6
+          ],
+          "terminal": "escalate",
+          "passed": false,
+          "actions": [
+            "escalate"
+          ]
+        }
+      ]
+    }
+  }
+}
