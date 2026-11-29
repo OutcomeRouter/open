@@ -186,6 +186,30 @@ def admissible_actions(observation):
     return tuple(action for action in ACTIONS if action in actions)
 
 
+RECOVER_BEFORE_ESCALATION = "recover-before-escalation"
+ACTION_FILTERS = (None, "state-aware", RECOVER_BEFORE_ESCALATION)
+
+
+def recover_before_escalation_actions(observation):
+    """State-aware set, minus optional escalate while a recovery action is available."""
+    _, _, specialist, steps_left = observation
+    actions = admissible_actions(observation)
+    alternatives = tuple(action for action in actions if action != "escalate")
+    if specialist or steps_left <= 1 or not alternatives:
+        return actions
+    return alternatives
+
+
+def offered_actions(observation, action_filter):
+    if action_filter is None:
+        return ACTIONS
+    if action_filter == "state-aware":
+        return admissible_actions(observation)
+    if action_filter == RECOVER_BEFORE_ESCALATION:
+        return recover_before_escalation_actions(observation)
+    raise ValueError(f"unknown action_filter: {action_filter!r}")
+
+
 def run_episode(worker, config, arm, case, seed):
     budget = config["budget"]
     history, steps, terminal = [], [], None
@@ -193,12 +217,17 @@ def run_episode(worker, config, arm, case, seed):
     env, observation = start_episode(case, seed, budget["max_calls"], prefix_history=prefix_history)
     fixture_events = list(env.events)
     decoder = config.get("action_decoder", "bare")
+    action_filter = config.get("action_filter")
+    if action_filter not in ACTION_FILTERS:
+        raise ValueError(f"unknown action_filter: {action_filter!r}")
+    if action_filter == RECOVER_BEFORE_ESCALATION and decoder != "constrained":
+        raise ValueError("recover-before-escalation requires constrained decoding")
     while terminal is None:
         messages = build_messages(config, arm, history, observation)
         record = {"step": len(steps) + 1, "actor": getattr(worker, "actor", "model"), "observation_before": list(observation)}
         generation_options = {}
         if decoder == "constrained":
-            actions = admissible_actions(observation) if config.get("action_filter") == "state-aware" else ACTIONS
+            actions = offered_actions(observation, action_filter)
             generation_options["allowed_actions"] = actions
             record["allowed_actions"] = list(actions)
         reply = worker.generate(messages, seed + len(steps) * 1000003,

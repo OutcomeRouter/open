@@ -27,8 +27,8 @@ EPISODE_KEYS = {"case", "seed", "start", "terminal", "passed", "actions"}
 ARM_KEYS = {"summary", "settings", "episodes"}
 
 
-def prefix_cases():
-    for delay, probe_receipt, lost, timeout in product((1, 3), (False, True), (False, True), (False, True)):
+def prefix_cases(delays=(1, 3)):
+    for delay, probe_receipt, lost, timeout in product(delays, (False, True), (False, True), (False, True)):
         prefix = ["confirm"] * (delay + 1) + ["commit"]
         if probe_receipt:
             prefix.append("check_receipt")
