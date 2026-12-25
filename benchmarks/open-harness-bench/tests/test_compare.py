@@ -42,6 +42,29 @@ class Comparison(unittest.TestCase):
         self.assertEqual(weighted["bootstrap"], {"seed": 0, "draws": 10000, "resampling_unit": "task"})
         self.assertEqual(weighted["delta_ci_95"], [-1, 1])
 
+    def test_declared_inspect_counts_reject_identical_truncation(self):
+        left = arm_samples("solo", [("example", 1, "fail"), ("example", 2, "pass")])
+        right = arm_samples("pair", [("example", 1, "pass"), ("example", 2, "pass")])
+        for log in (left, right):
+            log.eval = Row(config=Row(epochs=2), dataset=Row(samples=1, sample_ids=["example"]))
+            log.results = Row(total_samples=2, completed_samples=2, logged_samples=None)
+        self.assertEqual(compare(left, right)["paired_attempts"], 2)
+        for log in (left, right):
+            log.samples.pop()
+        with self.assertRaisesRegex(ValueError, "declared Inspect attempts"):
+            compare(left, right)
+
+    def test_declared_inspect_rejects_wrong_epoch_and_task(self):
+        log = arm_samples("solo", [("example", 1, "pass"), ("example", 3, "pass")])
+        log.eval = Row(config=Row(epochs=2), dataset=Row(samples=1, sample_ids=["example"]))
+        log.results = Row(total_samples=2, completed_samples=2, logged_samples=None)
+        with self.assertRaisesRegex(ValueError, "declared Inspect epochs"):
+            compare(log, log)
+        log.samples[1].epoch = 2
+        log.eval.dataset.sample_ids = ["other"]
+        with self.assertRaisesRegex(ValueError, "Declared Inspect task IDs"):
+            compare(log, log)
+
     def test_single_task_has_no_interval(self):
         report = compare(arm("solo", "fail"), arm("pair", "pass"))
         self.assertEqual(report["distinct_tasks"], 1)

@@ -27,6 +27,25 @@ def attempts(log):
         if key in records:
             raise ValueError(f"Duplicate attempt {key}")
         records[key] = (verdict, meta)
+    # Inspect's success status alone is not proof all declared attempts are
+    # present: identically truncated arms could otherwise compare cleanly.
+    declared = getattr(log, "eval", None)
+    if declared is not None:
+        results = log.results
+        epochs = declared.config.epochs or 1
+        dataset = declared.dataset
+        ids = {str(value) for value in (dataset.sample_ids or [])}
+        expected = dataset.samples * epochs
+        if (not results or results.total_samples != expected
+                or results.completed_samples != expected
+                or len(records) != expected
+                or (results.logged_samples is not None and results.logged_samples != expected)):
+            raise ValueError("Missing or extra declared Inspect attempts")
+        observed_ids = {task for task, _ in records}
+        if len(observed_ids) != dataset.samples or (ids and ids != observed_ids):
+            raise ValueError("Declared Inspect task IDs differ from scored attempts")
+        if any((task, epoch) not in records for task in observed_ids for epoch in range(1, epochs + 1)):
+            raise ValueError("Missing or extra declared Inspect epochs")
     return records
 
 
