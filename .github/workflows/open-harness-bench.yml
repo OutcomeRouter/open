@@ -1,7 +1,7 @@
 name: Open Harness Bench
 on:
   push:
-    branches: [main]
+    branches: [main, codex/ohb-reproducibility-hardening]
     paths:
       - 'benchmarks/open-harness-bench/**'
       - 'formal/Clarification.*'
@@ -25,8 +25,10 @@ jobs:
       run:
         working-directory: benchmarks/open-harness-bench
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: '3.12'
       - run: python -m venv .venv
@@ -68,6 +70,14 @@ jobs:
           curl --fail --silent --show-error --location https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$RUNNER_TEMP/tla2tools.jar"
           echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" | sha256sum --check
           python check_clarification.py "$RUNNER_TEMP/tla2tools.jar"
+      - name: Verify recorded prefix and upgrade replays (no model calls)
+        run: |
+          uv run --python 3.12 --with pyyaml python experiments/exchange_rl/prefix_interaction_probe.py --replay results/prefix-interaction-probe.json --out "$RUNNER_TEMP/prefix.json"
+          diff results/prefix-interaction-probe.json "$RUNNER_TEMP/prefix.json"
+          uv run --python 3.12 --with pyyaml python experiments/exchange_rl/prefix_interaction_probe.py --replay results/prefix-interaction-probe-deployed.json --out "$RUNNER_TEMP/prefix-deployed.json"
+          diff results/prefix-interaction-probe-deployed.json "$RUNNER_TEMP/prefix-deployed.json"
+          uv run --python 3.12 --with pyyaml python experiments/exchange_rl/upgrade_repair.py --replay results/upgrade-repair-handoff.json --out "$RUNNER_TEMP/upgrade.json"
+          diff results/upgrade-repair-handoff.json "$RUNNER_TEMP/upgrade.json"
       - name: Validate frozen public regression split and real paired smoke
         run: |
           uv run --python 3.13 python tools/corpus_manifest.py --check results/corpus-manifest.json
