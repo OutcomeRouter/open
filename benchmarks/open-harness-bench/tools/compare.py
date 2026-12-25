@@ -1,5 +1,6 @@
 """Compare two complete Open Harness Bench Inspect logs, pairing by task and epoch."""
 import argparse
+import hashlib
 import json
 import random
 from collections import Counter
@@ -57,11 +58,25 @@ def compare(left_log, right_log):
     arms = [set(), set()]
     changes = []
     pairs_by_task = {}
+    groups = {}
+    manifests = set()
+    expected_ids = set()
     for key in sorted(left):
         (before, a), (after, b) = left[key], right[key]
         for field in ("fixture_sha256", "runner_sha256", "inspect_version", "sandbox", "tier", "timeout_minutes"):
             if a[field] != b[field]:
                 raise ValueError(f"Unmatched {field} for {key}")
+        for field in ("group_sha256", "corpus_split", "manifest_sha256", "expected_ids_sha256"):
+            if a.get(field) != b.get(field):
+                raise ValueError(f"Unmatched {field} for {key}")
+        if a.get("group_sha256") is not None:
+            if not all(a.get(f) for f in ("corpus_split", "manifest_sha256", "expected_ids_sha256")):
+                raise ValueError(f"Group metadata lacks frozen manifest or split for {key}")
+            manifests.add(a["manifest_sha256"])
+            expected_ids.add(a["expected_ids_sha256"])
+            if key[0] in groups and groups[key[0]] != (a["group_sha256"], a["corpus_split"]):
+                raise ValueError(f"Group assignment changed across epochs for {key[0]}")
+            groups[key[0]] = (a["group_sha256"], a["corpus_split"])
         for values, row in zip(arms, (a, b)):
             values.add(json.dumps({k: row[k] for k in ("agent", "command_sha256", "worker_layers")}, sort_keys=True))
         outcomes[(before, after)] += 1
@@ -76,7 +91,30 @@ def compare(left_log, right_log):
     for task, digests in fixtures.items():
         if len(digests) != 1:
             raise ValueError(f"Fixture changed across epochs for {task}")
+    extra = {}
+    if groups:
+        if set(groups) != set(pairs_by_task) or len({v[1] for v in groups.values()}) != 1:
+            raise ValueError("Mixed split or missing group assignments")
+        observed_ids = hashlib.sha256(json.dumps(sorted(pairs_by_task)).encode()).hexdigest()
+        if len(manifests) != 1 or expected_ids != {observed_ids}:
+            raise ValueError("Frozen manifest differs or split has missing/extra tasks")
+        epoch_sets = {tuple(sorted(epoch for name, epoch in left if name == task))
+                      for task in pairs_by_task}
+        if len(epoch_sets) != 1 or next(iter(epoch_sets)) != tuple(range(1, len(next(iter(epoch_sets))) + 1)):
+            raise ValueError("Split has missing or extra epochs")
+        # Average per task first (so uneven epoch counts do not inflate a task),
+        # then average each group equally and bootstrap groups, not task aliases.
+        group_vectors = {}
+        for task, pairs in pairs_by_task.items():
+            group_vectors.setdefault(groups[task][0], []).append(
+                (sum(x for x, _ in pairs) / len(pairs), sum(y for _, y in pairs) / len(pairs))
+            )
+        group_report = task_weighted(group_vectors)
+        group_report["bootstrap"]["resampling_unit"] = "group"
+        extra = {"distinct_groups": len(group_vectors), "corpus_split": next(iter(groups.values()))[1],
+                 "group_weighted": group_report}
     return {
+        **extra,
         "arms": [json.loads(next(iter(values))) for values in arms],
         "paired_attempts": len(left),
         "both_pass": outcomes["pass", "pass"], "both_fail": outcomes["fail", "fail"],

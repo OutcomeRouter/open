@@ -23,7 +23,7 @@ from inspect_ai.solver import Generate, TaskState, solver
 from inspect_ai.util import sandbox
 
 import orbench.core as orc
-from orbench.provenance import experiment_metadata
+from orbench.provenance import experiment_metadata, task_identity
 
 
 def _require_local(spec: orc.Spec) -> None:
@@ -48,6 +48,8 @@ def _spec_of(state: TaskState, spec: orc.Spec | None) -> orc.Spec:
 def shell_agent(agent: orc.Agent, spec: orc.Spec | None, tier: str):
     async def solve(state: TaskState, generate: Generate) -> TaskState:
         spec_ = _spec_of(state, spec)
+        if task_identity(spec_) != state.metadata["fixture_sha256"]:
+            raise ValueError("Task fixture changed before worker execution")
         sb = sandbox()
         await sb.write_file(".orbench/PROMPT.md", orc.prompt_for(spec_))
         import json as _json
@@ -80,13 +82,15 @@ def shell_agent(agent: orc.Agent, spec: orc.Spec | None, tier: str):
 @scorer(metrics=[accuracy()])
 def spec_checks(spec: orc.Spec | None, deliver_to: str | None):
     async def score(state: TaskState, target: Target) -> Score:
+        spec_ = _spec_of(state, spec)
+        if task_identity(spec_) != state.metadata["fixture_sha256"]:
+            raise ValueError("Task fixture changed before verification")
         if state.metadata.get("agent_status") == "timeout":  # no checks, no delivery for a timed-out attempt
             return Score(
                 value=INCORRECT,
                 explanation="agent timed out",
                 metadata={"verdict": "fail", "reason": "agent_timeout", "checks": []},
             )
-        spec_ = _spec_of(state, spec)
         sb = sandbox()
         for rel in spec_.protect:  # restore protected files and folders so an agent cannot weaken them
             src = spec_.workdir / rel
@@ -102,6 +106,8 @@ def spec_checks(spec: orc.Spec | None, deliver_to: str | None):
             })
             if r.returncode != 0:
                 break  # a failed check stops the attempt early
+        if task_identity(spec_) != state.metadata["fixture_sha256"]:
+            raise ValueError("Task fixture changed during verification")
         passed = len(results) == len(spec_.checks) and all(x["passed"] for x in results)
         if passed and deliver_to:
             here = (await sb.exec(["pwd"])).stdout.strip()
@@ -130,7 +136,7 @@ def build_task(spec: orc.Spec, agent: orc.Agent, tier: str = "standard", deliver
 
 
 @task
-def suite(tasks: str, agent: str, tier: str = "standard") -> Task:
+def suite(tasks: str, agent: str, tier: str = "standard", manifest: str = "", split: str = "") -> Task:
     """Every spec.toml under `tasks` as one eval: one sample per task, scored by its own checks.
 
         inspect eval orbench_eval.py@suite -T tasks=tasks/humaneval -T agent=claude-haiku --model mockllm/model
@@ -138,15 +144,36 @@ def suite(tasks: str, agent: str, tier: str = "standard") -> Task:
     ag = next((a for a in orc.load_agents() if a.name == agent), None)
     if ag is None:
         raise ValueError(f"no agent named {agent!r} in {orc.HOME / 'agents.toml'}")
-    paths = sorted(Path(tasks).resolve().rglob("spec.toml"))
+    root = Path(tasks).resolve()
+    assigned = {}
+    if manifest or split:
+        import json, hashlib
+        from tools.corpus_manifest import manifest as build_manifest
+        if not manifest or split not in {"dev", "validation", "test"}:
+            raise ValueError("Specify both manifest and split (dev, validation, test)")
+        frozen = json.loads(Path(manifest).read_text())
+        if frozen != build_manifest(root, frozen["seed"]):
+            raise ValueError("Corpus manifest drift; review fixtures and split before running")
+        assigned = {row["task_id"]: row for row in frozen["tasks"] if row["split"] == split}
+        manifest_hash = hashlib.sha256(json.dumps(frozen, sort_keys=True).encode()).hexdigest()
+        expected_ids_hash = hashlib.sha256(json.dumps(sorted(assigned)).encode()).hexdigest()
+        paths = [root / task_id / "spec.toml" for task_id in sorted(assigned)]
+    else:
+        paths = sorted(root.rglob("spec.toml"))
     if not paths:
         raise ValueError(f"no spec.toml under {tasks}")
     samples = []
     for p in paths:
         s = orc.load_spec(str(p))
         _require_local(s)
-        samples.append(Sample(id=p.parent.relative_to(Path(tasks).resolve()).as_posix(), input=orc.prompt_for(s), files=_files(s.workdir),
-                              metadata={"spec": str(p), **experiment_metadata(s, ag, tier)}))
+        task_id = p.parent.relative_to(root).as_posix()
+        extra = {}
+        if assigned:
+            row = assigned[task_id]
+            extra = {"group_sha256": row["group_sha256"], "corpus_split": split,
+                     "manifest_sha256": manifest_hash, "expected_ids_sha256": expected_ids_hash}
+        samples.append(Sample(id=task_id, input=orc.prompt_for(s), files=_files(s.workdir),
+                              metadata={"spec": str(p), **experiment_metadata(s, ag, tier), **extra}))
     return Task(name=f"suite-{Path(tasks).name}-{ag.name}", dataset=samples,
                 solver=shell_agent(ag, None, tier), scorer=spec_checks(None, None), sandbox="local")
 

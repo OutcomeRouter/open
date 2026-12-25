@@ -185,4 +185,45 @@ Run `python3 tools/audit_corpus.py` to check the corpus locally. The audit runs 
 
 The [importer](tools/import_inspect.py) checks that the starting files fail and the reference solution passes. The [generator](tools/gen_tasks.py) builds synthetic tasks from a seed. Public tasks can occur in training data. Use fresh held-out tasks to test whether a result carries over to your workload.
 
+### Frozen public regression split
+
+The corpus contains 539 tasks in **529 exact specification groups**. Five groups
+contain repeated synthetic specifications (different examples do not make them
+independent). The frozen manifest records the task fixture digest, group digest,
+and assigned split for each case: **311 dev, 115 validation, 113 test**. This is
+a public regression split. No claim is made that its cases or tests are hidden
+from agents or absent from model training.
+
+Regenerate with Python 3.13 (the AST format is version-specific); verify the
+checked-in manifest rather than silently changing it:
+
+```sh
+uv run --python 3.13 python tools/corpus_manifest.py --check results/corpus-manifest.json
+uv run --python 3.13 --with-requirements requirements.txt bash tools/smoke_grouped.sh
+```
+
+To run a frozen split with your own **trusted local** worker, specify
+`-T tasks=tasks -T manifest=results/corpus-manifest.json -T split=test` on
+`orbench_eval.py@suite`. Use Python 3.13 for both arms and leave out limits that
+omit tasks. Paired reports reject different manifests, incomplete split
+coverage, inconsistent epochs or changed fixtures. Report the group-weighted
+estimate (mean of task pass rates within each group, then mean across groups)
+and group bootstrap interval alongside the task-weighted estimate. A single
+group has no meaningful interval. The demo smoke deliberately duplicates one
+FizzBuzz task; two workers and two epochs produce four paired attempts but only
+one independent group.
+
+The runner also checks the source-fixture digest before worker execution, before
+and after scoring, and refuses symlinks in fixture directories. This is
+**accidental integrity drift detection**, not a security boundary: the trusted
+local worker retains user permissions, can read public oracles and is not safe
+for adversarial or untrusted code.
+
+Before presenting this as a general capability benchmark, create genuinely
+evaluator-private, freshly authored cases, group by semantic family, freeze
+baselines, and execute workers and verifiers in separate isolated environments.
+Repeat paired model/harness experiments on that corpus and report uncertainty,
+actual usage, missing attempts, and negative results. The archived replays
+remain historical experimental evidence only.
+
 Code uses Apache-2.0. See [NOTICE](NOTICE) for dataset licenses.

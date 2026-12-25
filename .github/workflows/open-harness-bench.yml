@@ -68,3 +68,7 @@ jobs:
           curl --fail --silent --show-error --location https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$RUNNER_TEMP/tla2tools.jar"
           echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" | sha256sum --check
           python check_clarification.py "$RUNNER_TEMP/tla2tools.jar"
+      - name: Validate frozen public regression split and real paired smoke
+        run: |
+          uv run --python 3.13 python tools/corpus_manifest.py --check results/corpus-manifest.json
+          uv run --python 3.13 --with-requirements requirements.txt bash tools/smoke_grouped.sh

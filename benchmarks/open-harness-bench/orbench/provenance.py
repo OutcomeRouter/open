@@ -15,8 +15,15 @@ def fingerprint(parts):
 def tree(root: Path):
     for path in sorted(root.rglob("*")):
         rel = path.relative_to(root)
-        if path.is_file() and not {".git", "__pycache__"}.intersection(rel.parts):
-            yield rel.as_posix(), path.read_bytes()
+        if {".git", "__pycache__"}.intersection(rel.parts):
+            continue
+        if path.is_symlink():
+            raise ValueError(f"Fixture symlinks are not supported: {rel.as_posix()}")
+        if path.is_file():
+            # The executable bit can change shell behavior; full platform-specific
+            # ownership and permissions are not part of the portable fixture.
+            mode = b"x" if path.stat().st_mode & 0o111 else b"-"
+            yield rel.as_posix(), mode + path.read_bytes()
 
 
 def task_identity(spec):
@@ -30,7 +37,7 @@ def experiment_metadata(spec, agent, tier):
     from importlib.metadata import version
 
     root = Path(__file__).resolve().parents[1]
-    runner = ("orbench_eval.py", "orbench/core.py", "orbench/provenance.py")
+    runner = ("orbench_eval.py", "orbench/core.py", "orbench/provenance.py", "tools/corpus_manifest.py")
     return {
         "task_type": spec.type,
         "agent": agent.name,

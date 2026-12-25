@@ -84,7 +84,7 @@ class AgentTimeout(unittest.TestCase):
 
         spec = self._spec()
         agent = next(a for a in orc.load_agents() if a.name == "demo-good")
-        state = SimpleNamespace(metadata={})
+        state = SimpleNamespace(metadata={"fixture_sha256": oe.task_identity(spec)})
         with mock.patch.object(oe, "sandbox", return_value=FakeSandbox()):
             asyncio.run(oe.shell_agent(agent, spec, "standard")(state, None))
         self.assertEqual(state.metadata["agent_status"], "timeout")
@@ -94,6 +94,17 @@ class AgentTimeout(unittest.TestCase):
         self.assertEqual(score.metadata["verdict"], "fail")
         self.assertEqual(score.metadata["reason"], "agent_timeout")
         self.assertEqual(score.metadata["checks"], [])
+
+    def test_fixture_drift_is_not_a_scored_failure(self):
+        import asyncio
+        from types import SimpleNamespace
+        spec = self._spec()
+        agent = next(a for a in orc.load_agents() if a.name == "demo-good")
+        state = SimpleNamespace(metadata={"fixture_sha256": "wrong"})
+        with self.assertRaisesRegex(ValueError, "fixture changed"):
+            asyncio.run(oe.shell_agent(agent, spec, "standard")(state, None))
+        with self.assertRaisesRegex(ValueError, "fixture changed"):
+            asyncio.run(oe.spec_checks(spec, None)(state, None))
 
 if __name__ == "__main__":
     unittest.main()
