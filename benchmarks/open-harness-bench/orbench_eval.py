@@ -136,7 +136,7 @@ def build_task(spec: orc.Spec, agent: orc.Agent, tier: str = "standard", deliver
 
 
 @task
-def suite(tasks: str, agent: str, tier: str = "standard", manifest: str = "", split: str = "") -> Task:
+def suite(tasks: str, agent: str, tier: str = "standard", manifest: str = "", split: str = "", qualification: str = "") -> Task:
     """Every spec.toml under `tasks` as one eval: one sample per task, scored by its own checks.
 
         inspect eval orbench_eval.py@suite -T tasks=tasks/humaneval -T agent=claude-haiku --model mockllm/model
@@ -146,7 +146,7 @@ def suite(tasks: str, agent: str, tier: str = "standard", manifest: str = "", sp
         raise ValueError(f"no agent named {agent!r} in {orc.HOME / 'agents.toml'}")
     root = Path(tasks).resolve()
     assigned = {}
-    if manifest or split:
+    if manifest or split or qualification:
         import json, hashlib
         from tools.corpus_manifest import manifest as build_manifest
         if not manifest or split not in {"dev", "validation", "test"}:
@@ -156,6 +156,13 @@ def suite(tasks: str, agent: str, tier: str = "standard", manifest: str = "", sp
             raise ValueError("Corpus manifest drift; review fixtures and split before running")
         assigned = {row["task_id"]: row for row in frozen["tasks"] if row["split"] == split}
         manifest_hash = hashlib.sha256(json.dumps(frozen, sort_keys=True).encode()).hexdigest()
+        qualification_hash = None
+        if qualification:
+            from tools.qualify_corpus import qualified_task_ids
+            report = json.loads(Path(qualification).read_text())
+            eligible = qualified_task_ids(frozen, report)
+            assigned = {key: row for key, row in assigned.items() if key in eligible}
+            qualification_hash = hashlib.sha256(json.dumps(report, sort_keys=True).encode()).hexdigest()
         expected_ids_hash = hashlib.sha256(json.dumps(sorted(assigned)).encode()).hexdigest()
         paths = [root / task_id / "spec.toml" for task_id in sorted(assigned)]
     else:
@@ -171,7 +178,8 @@ def suite(tasks: str, agent: str, tier: str = "standard", manifest: str = "", sp
         if assigned:
             row = assigned[task_id]
             extra = {"group_sha256": row["group_sha256"], "corpus_split": split,
-                     "manifest_sha256": manifest_hash, "expected_ids_sha256": expected_ids_hash}
+                     "manifest_sha256": manifest_hash, "expected_ids_sha256": expected_ids_hash,
+                     "qualification_sha256": qualification_hash}
         samples.append(Sample(id=task_id, input=orc.prompt_for(s), files=_files(s.workdir),
                               metadata={"spec": str(p), **experiment_metadata(s, ag, tier), **extra}))
     return Task(name=f"suite-{Path(tasks).name}-{ag.name}", dataset=samples,

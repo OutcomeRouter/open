@@ -61,12 +61,13 @@ def compare(left_log, right_log):
     groups = {}
     manifests = set()
     expected_ids = set()
+    qualifications = set()
     for key in sorted(left):
         (before, a), (after, b) = left[key], right[key]
         for field in ("fixture_sha256", "runner_sha256", "inspect_version", "sandbox", "tier", "timeout_minutes"):
             if a[field] != b[field]:
                 raise ValueError(f"Unmatched {field} for {key}")
-        for field in ("group_sha256", "corpus_split", "manifest_sha256", "expected_ids_sha256"):
+        for field in ("group_sha256", "corpus_split", "manifest_sha256", "expected_ids_sha256", "qualification_sha256"):
             if a.get(field) != b.get(field):
                 raise ValueError(f"Unmatched {field} for {key}")
         if a.get("group_sha256") is not None:
@@ -74,6 +75,7 @@ def compare(left_log, right_log):
                 raise ValueError(f"Group metadata lacks frozen manifest or split for {key}")
             manifests.add(a["manifest_sha256"])
             expected_ids.add(a["expected_ids_sha256"])
+            qualifications.add(a.get("qualification_sha256"))
             if key[0] in groups and groups[key[0]] != (a["group_sha256"], a["corpus_split"]):
                 raise ValueError(f"Group assignment changed across epochs for {key[0]}")
             groups[key[0]] = (a["group_sha256"], a["corpus_split"])
@@ -96,7 +98,7 @@ def compare(left_log, right_log):
         if set(groups) != set(pairs_by_task) or len({v[1] for v in groups.values()}) != 1:
             raise ValueError("Mixed split or missing group assignments")
         observed_ids = hashlib.sha256(json.dumps(sorted(pairs_by_task)).encode()).hexdigest()
-        if len(manifests) != 1 or expected_ids != {observed_ids}:
+        if len(manifests) != 1 or len(qualifications) != 1 or expected_ids != {observed_ids}:
             raise ValueError("Frozen manifest differs or split has missing/extra tasks")
         epoch_sets = {tuple(sorted(epoch for name, epoch in left if name == task))
                       for task in pairs_by_task}
@@ -112,7 +114,7 @@ def compare(left_log, right_log):
         group_report = task_weighted(group_vectors)
         group_report["bootstrap"]["resampling_unit"] = "group"
         extra = {"distinct_groups": len(group_vectors), "corpus_split": next(iter(groups.values()))[1],
-                 "group_weighted": group_report}
+                 "group_weighted": group_report, "qualification_sha256": next(iter(qualifications))}
     return {
         **extra,
         "arms": [json.loads(next(iter(values))) for values in arms],

@@ -72,3 +72,7 @@ jobs:
         run: |
           uv run --python 3.13 python tools/corpus_manifest.py --check results/corpus-manifest.json
           uv run --python 3.13 --with-requirements requirements.txt bash tools/smoke_grouped.sh
+      - name: Verify recorded reference qualification and quarantine smoke
+        run: |
+          uv run --python 3.13 python -c 'import json; from tools.qualify_corpus import qualified_task_ids; m=json.load(open("results/corpus-manifest.json")); q=json.load(open("results/reference-qualification.json")); assert len(qualified_task_ids(m,q))==515'
+          uv run --python 3.13 --with-requirements requirements.txt bash tools/smoke_qualified.sh

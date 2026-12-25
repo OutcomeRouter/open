@@ -219,6 +219,60 @@ and after scoring, and refuses symlinks in fixture directories. This is
 local worker retains user permissions, can read public oracles and is not safe
 for adversarial or untrusted code.
 
+### Canonical-reference qualification (experimental)
+
+The original audit had **90 synthetic reference checks and 449 imported
+stub-only checks**. A separate qualification pass executed every visible and
+withheld check independently on a clean work copy, against both the starter
+and the original canonical reference recovered from cached public Arrow
+snapshots. No benchmark fixture or oracle was changed to improve these results.
+
+| Collection | Reference validated | Total |
+| --- | ---: | ---: |
+| HumanEval | 164 | 164 |
+| MBPP | 176 | 200 |
+| ClassEval | 85 | 85 |
+| Synthetic | 90 | 90 |
+| **Total** | **515** | **539** |
+
+All 24 unqualified tasks belong to MBPP: withheld checks on canonical
+solutions failed with 11 TypeErrors, 10 AssertionErrors, 2 NameErrors and
+1 IndexError. This points to reference/check incompatibility in the imported
+snapshot; it is not evidence that candidate agents fail. The [qualification
+report](results/reference-qualification.json) freezes per-task outcomes,
+fixture and reference digests, public dataset identities, cache revision
+hints, Arrow file digests and failure classes. No reference solution or raw
+checker output is published. See NOTICE for upstream licenses.
+
+Use the same frozen corpus with a qualified-reference gate, not a silently
+altered denominator. Only 297/311 dev, 113/115 validation and 105/113 test
+tasks qualify (289, 111 and 105 independent groups). For example:
+
+```sh
+# Supply paths to the exact cached public Arrow snapshots in the report.
+uv run --python 3.13 --with pyarrow python tools/qualify_corpus.py \
+  --humaneval /path/to/openai_humaneval-test.arrow \
+  --mbpp /path/to/mbpp-test.arrow --class-eval /path/to/class_eval-test.arrow \
+  --require-reference --out /tmp/reference-qualification.json
+# Expected exit 1: 24 failed canonical references remain quarantined.
+uv run --python 3.13 --with-requirements requirements.txt bash tools/smoke_qualified.sh
+```
+
+Add `-T qualification=results/reference-qualification.json` to the
+manifest-selected suite to evaluate only reference-validated cases. Both
+arms must use an identical qualification report and selected split; mismatched
+reports, missing tasks, drift and fabricated statuses without check evidence are
+rejected. Keep raw task-weighted and group-weighted estimates distinct.
+The qualification is fixture consistency, not full semantic oracle correctness,
+privacy, or model-training decontamination.
+
+For evaluator-owned references, `qualify_corpus.py --reference-bundle` accepts
+a local JSON mapping from task ID to fixture SHA-256 and `solution_py`. The
+corpus, bundle and aggregate-only output must be outside the public checkout;
+the report is created with restrictive permissions and no task-level records.
+The external input interface does not yet provide a private evaluation
+execution environment, and must not be used with untrusted code.
+
 Before presenting this as a general capability benchmark, create genuinely
 evaluator-private, freshly authored cases, group by semantic family, freeze
 baselines, and execute workers and verifiers in separate isolated environments.
