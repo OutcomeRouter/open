@@ -30,35 +30,40 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
         with:
-          python-version: '3.12'
-      - run: python -m venv .venv
-      - run: .venv/bin/python -m pip install -r requirements.txt
-      - run: .venv/bin/python -m unittest discover -s tests -v
+          python-version: '3.12.13'
+      - name: Install hash-locked test and replay wheels
+        run: |
+          python -m venv "$RUNNER_TEMP/inspect312"
+          python -m venv "$RUNNER_TEMP/replay312"
+          "$RUNNER_TEMP/inspect312/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r locks/inspect.txt
+          "$RUNNER_TEMP/replay312/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r locks/replay.txt
+          "$RUNNER_TEMP/inspect312/bin/python" -m pip check
+          "$RUNNER_TEMP/replay312/bin/python" -m pip check
+      - run: '"$RUNNER_TEMP/inspect312/bin/python" -m unittest discover -s tests -v'
       - name: Rescore recorded tool calls
         run: python experiments/acme/wording/study.py results/acme-wording.json
       - name: Audit task fixtures
         run: |
-          .venv/bin/python tools/audit_corpus.py --out "$RUNNER_TEMP/corpus-audit.json"
+          "$RUNNER_TEMP/inspect312/bin/python" tools/audit_corpus.py --out "$RUNNER_TEMP/corpus-audit.json"
           diff results/corpus-audit.json "$RUNNER_TEMP/corpus-audit.json"
       - name: Reproduce paired selector results
         run: |
-          .venv/bin/python tools/selection_ablation.py --out "$RUNNER_TEMP/selection.json"
+          "$RUNNER_TEMP/inspect312/bin/python" tools/selection_ablation.py --out "$RUNNER_TEMP/selection.json"
           diff results/selection-ablation.json "$RUNNER_TEMP/selection.json"
       - name: Reproduce AgentScope owner decisions
         run: |
-          python -m pip install uv
-          uv run --python 3.12 experiments/acme/wording/check_owner.py results/acme-wording.json
-          uv run --python 3.12 experiments/acme/replay.py --out "$RUNNER_TEMP/acme-swarm.json"
+          "$RUNNER_TEMP/replay312/bin/python" experiments/acme/wording/check_owner.py results/acme-wording.json
+          "$RUNNER_TEMP/replay312/bin/python" experiments/acme/replay.py --out "$RUNNER_TEMP/acme-swarm.json"
           diff results/acme-swarm.json "$RUNNER_TEMP/acme-swarm.json"
-          uv run --python 3.12 experiments/acme/compare_policies.py --out "$RUNNER_TEMP/acme-policies.json"
+          "$RUNNER_TEMP/replay312/bin/python" experiments/acme/compare_policies.py --out "$RUNNER_TEMP/acme-policies.json"
           diff results/acme-policies.json "$RUNNER_TEMP/acme-policies.json"
-          uv run --python 3.12 experiments/acme/convergence.py --out "$RUNNER_TEMP/convergence.json"
+          "$RUNNER_TEMP/replay312/bin/python" experiments/acme/convergence.py --out "$RUNNER_TEMP/convergence.json"
           diff results/acme-convergence.json "$RUNNER_TEMP/convergence.json"
-          uv run --python 3.12 experiments/acme/revision.py --out "$RUNNER_TEMP/acme-revisions.json"
+          "$RUNNER_TEMP/replay312/bin/python" experiments/acme/revision.py --out "$RUNNER_TEMP/acme-revisions.json"
           diff results/acme-revisions.json "$RUNNER_TEMP/acme-revisions.json"
-          uv run --python 3.12 experiments/acme/amendment.py --out "$RUNNER_TEMP/acme-amendment.json"
+          "$RUNNER_TEMP/replay312/bin/python" experiments/acme/amendment.py --out "$RUNNER_TEMP/acme-amendment.json"
           diff results/acme-amendment.json "$RUNNER_TEMP/acme-amendment.json"
-          uv run --python 3.12 experiments/acme/late_answers.py --out "$RUNNER_TEMP/late.json"
+          "$RUNNER_TEMP/replay312/bin/python" experiments/acme/late_answers.py --out "$RUNNER_TEMP/late.json"
           diff results/acme-late-answers.json "$RUNNER_TEMP/late.json"
       - name: Verify crash recovery and competing writers
         run: |
@@ -72,17 +77,25 @@ jobs:
           python check_clarification.py "$RUNNER_TEMP/tla2tools.jar"
       - name: Verify recorded prefix and upgrade replays (no model calls)
         run: |
-          uv run --python 3.12 --with pyyaml python experiments/exchange_rl/prefix_interaction_probe.py --replay results/prefix-interaction-probe.json --out "$RUNNER_TEMP/prefix.json"
+          "$RUNNER_TEMP/replay312/bin/python" experiments/exchange_rl/prefix_interaction_probe.py --replay results/prefix-interaction-probe.json --out "$RUNNER_TEMP/prefix.json"
           diff results/prefix-interaction-probe.json "$RUNNER_TEMP/prefix.json"
-          uv run --python 3.12 --with pyyaml python experiments/exchange_rl/prefix_interaction_probe.py --replay results/prefix-interaction-probe-deployed.json --out "$RUNNER_TEMP/prefix-deployed.json"
+          "$RUNNER_TEMP/replay312/bin/python" experiments/exchange_rl/prefix_interaction_probe.py --replay results/prefix-interaction-probe-deployed.json --out "$RUNNER_TEMP/prefix-deployed.json"
           diff results/prefix-interaction-probe-deployed.json "$RUNNER_TEMP/prefix-deployed.json"
-          uv run --python 3.12 --with pyyaml python experiments/exchange_rl/upgrade_repair.py --replay results/upgrade-repair-handoff.json --out "$RUNNER_TEMP/upgrade.json"
+          "$RUNNER_TEMP/replay312/bin/python" experiments/exchange_rl/upgrade_repair.py --replay results/upgrade-repair-handoff.json --out "$RUNNER_TEMP/upgrade.json"
           diff results/upgrade-repair-handoff.json "$RUNNER_TEMP/upgrade.json"
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.13.13'
+      - name: Install hash-locked manifest and smoke wheels
+        run: |
+          python -m venv "$RUNNER_TEMP/inspect313"
+          "$RUNNER_TEMP/inspect313/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r locks/inspect.txt
+          "$RUNNER_TEMP/inspect313/bin/python" -m pip check
       - name: Validate frozen public regression split and real paired smoke
         run: |
-          uv run --python 3.13 python tools/corpus_manifest.py --check results/corpus-manifest.json
-          uv run --python 3.13 --with-requirements requirements.txt bash tools/smoke_grouped.sh
+          "$RUNNER_TEMP/inspect313/bin/python" tools/corpus_manifest.py --check results/corpus-manifest.json
+          PATH="$RUNNER_TEMP/inspect313/bin:$PATH" bash tools/smoke_grouped.sh
       - name: Verify recorded reference qualification and quarantine smoke
         run: |
-          uv run --python 3.13 python -c 'import json; from tools.qualify_corpus import qualified_task_ids; m=json.load(open("results/corpus-manifest.json")); q=json.load(open("results/reference-qualification.json")); assert len(qualified_task_ids(m,q))==515'
-          uv run --python 3.13 --with-requirements requirements.txt bash tools/smoke_qualified.sh
+          "$RUNNER_TEMP/inspect313/bin/python" -c 'import json; from tools.qualify_corpus import qualified_task_ids; m=json.load(open("results/corpus-manifest.json")); q=json.load(open("results/reference-qualification.json")); assert len(qualified_task_ids(m,q))==515'
+          PATH="$RUNNER_TEMP/inspect313/bin:$PATH" bash tools/smoke_qualified.sh

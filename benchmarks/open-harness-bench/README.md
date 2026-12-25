@@ -58,14 +58,14 @@ Inspect [every paired outcome](results/selection-ablation.json), the [one missed
 
 ## Run the comparison
 
-Use Python 3.11 or newer, Bash, and Git on macOS or Linux.
+The experimental branch CI verifies Python 3.12.13 and 3.13.13 with hash-locked wheels from public PyPI, Bash, and Git. See [dependency and offline replay instructions](locks/README.md).
 
 ```sh
-git clone https://github.com/OutcomeRouter/open.git
+git clone --branch codex/ohb-reproducibility-hardening https://github.com/OutcomeRouter/open.git
 cd open/benchmarks/open-harness-bench
-python3 -m venv .venv
+python3.13 -m venv .venv
 . .venv/bin/activate
-python -m pip install -r requirements.txt
+python -m pip --isolated install --index-url https://pypi.org/simple --require-hashes --only-binary=:all: -r locks/inspect.txt
 export ORBENCH_HOME="$(mktemp -d)"
 for agent in demo-good demo-lazy; do
   inspect eval orbench_eval.py@outcome -T spec=examples/fizzbuzz/spec.toml \
