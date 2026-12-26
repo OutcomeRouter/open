@@ -105,21 +105,26 @@ def task_identity(spec):
     return fingerprint(parts)
 
 
-def experiment_metadata(spec, agent, tier):
+def experiment_metadata(spec, agent, tier, sandbox_mode: str | None = None):
     from importlib.metadata import version
+    from orbench.sandbox import hardened_docker_compose_path, validate_hardened_compose
 
     root = Path(__file__).resolve().parents[1]
+    effective_sandbox = spec.sandbox if sandbox_mode is None else sandbox_mode
     runner = (
         "orbench_eval.py",
         "orbench/core.py",
         "orbench/harness_layers.py",
         "orbench/provenance.py",
+        "orbench/sandbox.py",
+        "sandbox/Dockerfile.hardened",
+        "sandbox/compose.hardened.yaml",
         "tools/corpus_manifest.py",
         "tools/judge.py",
         "tools/qualify_corpus.py",
         "tools/verify.py",
     )
-    return {
+    meta = {
         "task_type": spec.type,
         "agent": agent.name,
         "tier": tier,
@@ -127,8 +132,13 @@ def experiment_metadata(spec, agent, tier):
         "check_plan": [[c.name, c.level, c.withheld] for c in spec.checks],
         "runner_sha256": fingerprint((name, _read_regular_file(root / name)[0]) for name in runner),
         "inspect_version": version("inspect-ai"),
-        "sandbox": spec.sandbox,
+        "sandbox": effective_sandbox,
         "timeout_minutes": spec.timeout_min,
         "command_sha256": fingerprint([("template", agent.cmd.encode())]),
         "worker_layers": dict(agent.layers),
     }
+    if effective_sandbox == "hardened-docker":
+        meta["sandbox_compose_sha256"] = validate_hardened_compose(
+            hardened_docker_compose_path()
+        )["compose_sha256"]
+    return meta

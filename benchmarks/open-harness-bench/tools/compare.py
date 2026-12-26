@@ -35,6 +35,8 @@ def attempts(log):
         for field in ("fixture_sha256", "runner_sha256", "inspect_version", "sandbox", "tier", "command_sha256", "agent"):
             if not isinstance(meta[field], str) or not meta[field].strip():
                 raise ValueError(f"Invalid {field} metadata for {sample.id}")
+        if meta["sandbox"] == "hardened-docker" and not _is_hex64(meta.get("sandbox_compose_sha256")):
+            raise ValueError(f"Invalid sandbox_compose_sha256 metadata for {sample.id}")
         timeout_min = meta["timeout_minutes"]
         if type(timeout_min) not in (int, float) or not math.isfinite(timeout_min) or timeout_min <= 0:
             raise ValueError(f"Invalid timeout_minutes metadata for {sample.id}")
@@ -145,7 +147,7 @@ def compare(left_log, right_log):
         for field in ("fixture_sha256", "runner_sha256", "inspect_version", "sandbox", "tier", "timeout_minutes", "check_plan"):
             if a[field] != b[field]:
                 raise ValueError(f"Unmatched {field} for {key}")
-        for field in ("group_sha256", "corpus_split", "manifest_sha256", "expected_ids_sha256", "qualification_sha256"):
+        for field in ("group_sha256", "corpus_split", "manifest_sha256", "expected_ids_sha256", "qualification_sha256", "sandbox_compose_sha256"):
             if a.get(field) != b.get(field):
                 raise ValueError(f"Unmatched {field} for {key}")
         if ("group_sha256" in a

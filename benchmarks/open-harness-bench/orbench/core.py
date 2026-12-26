@@ -154,8 +154,8 @@ def load_spec(path: str) -> Spec:
             sys.exit("each companion needs a name and a url or a command")
         if "outcomerouter" in blob or "or_mcp" in blob:
             sys.exit(f"companion {comp['name']!r} points back at OutcomeRouter; agents may not start their own runs")
-    if d.get("sandbox", "local") not in ("local", "docker"):
-        sys.exit("sandbox must be local or docker")
+    if d.get("sandbox", "local") not in ("local", "docker", "hardened-docker"):
+        sys.exit("sandbox must be local, docker, or hardened-docker")
     raw_workdir = p.parent / d.get("workdir", ".")
     if raw_workdir.is_symlink():
         raise ValueError(f"Fixture symlinks are not supported: {raw_workdir}")

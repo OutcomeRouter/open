@@ -30,6 +30,7 @@ from inspect_ai.util import sandbox
 
 import orbench.core as orc
 from orbench.provenance import _read_regular_file, experiment_metadata, task_identity
+from orbench.sandbox import resolve_sandbox
 
 _CHECK_MARKER = "__ORBENCH_CHECK_COMPLETE__:"
 _AGENT_TIMEOUT_MARKER = "__ORBENCH_AGENT_TIMEOUT__:"
@@ -406,13 +407,22 @@ _main()
 """
 
 
-def _require_local(spec: orc.Spec) -> None:
-    if spec.sandbox != "local":
-        raise ValueError(f"{spec.path}: this runner supports only the local sandbox")
+def _require_supported_sandbox(spec: orc.Spec, sandbox_mode: str | None = None) -> str:
+    mode = spec.sandbox if sandbox_mode is None else sandbox_mode
+    if spec.sandbox == "docker":
+        raise ValueError(f"{spec.path}: this runner supports only the local sandbox or hardened-docker profile")
+    if spec.sandbox not in ("local", "hardened-docker"):
+        raise ValueError(f"{spec.path}: unsupported spec sandbox {spec.sandbox!r}")
+    resolve_sandbox(mode)
+    if spec.sandbox == "hardened-docker" and mode != "hardened-docker":
+        raise ValueError(
+            f"{spec.path}: spec requires hardened-docker sandbox; refusing to downgrade to {mode!r}"
+        )
+    return mode
 
 
-def _validate_spec(spec: orc.Spec) -> None:
-    _require_local(spec)
+def _validate_spec(spec: orc.Spec, sandbox_mode: str | None = None) -> str:
+    mode = _require_supported_sandbox(spec, sandbox_mode)
     if spec.milestones:
         raise NotImplementedError(f"{spec.path}: milestones are not supported by this runner")
     if any(c.withheld for c in spec.checks):
@@ -423,6 +433,7 @@ def _validate_spec(spec: orc.Spec) -> None:
             raise ValueError(
                 f"{spec.path}: workdir must not contain spec.toml or checks/ when withheld checks exist"
             )
+    return mode
 
 
 def _files(workdir: Path) -> dict[str, str]:
@@ -967,7 +978,8 @@ def _spec_of(state: TaskState, spec: orc.Spec | None) -> orc.Spec:
 def shell_agent(agent: orc.Agent, spec: orc.Spec | None, tier: str):
     async def solve(state: TaskState, generate: Generate) -> TaskState:
         spec_ = _spec_of(state, spec)
-        _validate_spec(spec_)
+        sandbox_mode = state.metadata.get("sandbox")
+        _validate_spec(spec_, sandbox_mode=sandbox_mode)
         if task_identity(spec_) != state.metadata["fixture_sha256"]:
             raise ValueError("Task fixture changed before worker execution")
         sb = sandbox()
@@ -1032,7 +1044,9 @@ def shell_agent(agent: orc.Agent, spec: orc.Spec | None, tier: str):
 def spec_checks(spec: orc.Spec | None, deliver_to: str | None):
     async def score(state: TaskState, target: Target) -> Score:
         spec_ = _spec_of(state, spec)
-        _validate_spec(spec_)
+        sandbox_mode = _validate_spec(spec_, sandbox_mode=state.metadata.get("sandbox"))
+        if deliver_to and sandbox_mode != "local":
+            raise NotImplementedError("deliver_to is not supported with hardened-docker sandbox")
         if task_identity(spec_) != state.metadata["fixture_sha256"]:
             raise ValueError("Task fixture changed before verification")
         if state.metadata.get("agent_status") == "timeout":  # no checks, no delivery for a timed-out attempt
@@ -1103,30 +1117,47 @@ def spec_checks(spec: orc.Spec | None, deliver_to: str | None):
                 metadata={"verdict": "pass" if passed else "fail", "checks": results},
             )
         finally:
-            if here:
+            if here and sandbox_mode == "local":
                 _make_tree_cleanable(Path(here))
 
     return score
 
 
-def build_task(spec: orc.Spec, agent: orc.Agent, tier: str = "standard", deliver_to: str | None = None) -> Task:
-    _validate_spec(spec)
+def build_task(
+    spec: orc.Spec,
+    agent: orc.Agent,
+    tier: str = "standard",
+    deliver_to: str | None = None,
+    sandbox: str | None = None,
+) -> Task:
+    mode = _validate_spec(spec, sandbox_mode=sandbox)
+    if deliver_to and mode != "local":
+        raise NotImplementedError("deliver_to is not supported with hardened-docker sandbox")
     return Task(
         name=f"outcome-{agent.name}",
         dataset=[Sample(id=spec.digest, input=orc.prompt_for(spec), files=_files(spec.workdir),
-                        metadata=experiment_metadata(spec, agent, tier))],
+                        metadata=experiment_metadata(spec, agent, tier, sandbox_mode=mode))],
         solver=shell_agent(agent, spec, tier),
         scorer=spec_checks(spec, deliver_to),
-        sandbox=spec.sandbox,
+        sandbox=resolve_sandbox(mode),
     )
 
 
 @task
-def suite(tasks: str, agent: str, tier: str = "standard", manifest: str = "", split: str = "", qualification: str = "") -> Task:
+def suite(
+    tasks: str,
+    agent: str,
+    tier: str = "standard",
+    manifest: str = "",
+    split: str = "",
+    qualification: str = "",
+    sandbox: str = "local",
+) -> Task:
     """Every spec.toml under `tasks` as one eval: one sample per task, scored by its own checks.
 
         inspect eval orbench_eval.py@suite -T tasks=tasks/humaneval -T agent=claude-haiku --model mockllm/model
     """
+    resolved_sandbox = resolve_sandbox(sandbox)
     root = Path(tasks).resolve()
     assigned = {}
     if manifest or split or qualification:
@@ -1166,7 +1197,7 @@ def suite(tasks: str, agent: str, tier: str = "standard", manifest: str = "", sp
     loaded = []
     for p in paths:
         s = orc.load_spec(str(p))
-        _validate_spec(s)
+        _validate_spec(s, sandbox_mode=sandbox)
         loaded.append((p, s))
     ag = next((a for a in orc.load_agents() if a.name == agent), None)
     if ag is None:
@@ -1181,17 +1212,24 @@ def suite(tasks: str, agent: str, tier: str = "standard", manifest: str = "", sp
                      "manifest_sha256": manifest_hash, "expected_ids_sha256": expected_ids_hash,
                      "qualification_sha256": qualification_hash}
         samples.append(Sample(id=task_id, input=orc.prompt_for(s), files=_files(s.workdir),
-                              metadata={"spec": str(p), **experiment_metadata(s, ag, tier), **extra}))
+                              metadata={"spec": str(p), **experiment_metadata(s, ag, tier, sandbox_mode=sandbox), **extra}))
     return Task(name=f"suite-{Path(tasks).name}-{ag.name}", dataset=samples,
-                solver=shell_agent(ag, None, tier), scorer=spec_checks(None, None), sandbox="local")
+                solver=shell_agent(ag, None, tier), scorer=spec_checks(None, None), sandbox=resolved_sandbox)
 
 
 @task
-def outcome(spec: str, agent: str, tier: str = "standard", deliver_to: str | None = None) -> Task:
+def outcome(
+    spec: str,
+    agent: str,
+    tier: str = "standard",
+    deliver_to: str | None = None,
+    sandbox: str = "local",
+) -> Task:
     """Run one agent on one task as an Inspect eval."""
+    resolve_sandbox(sandbox)
     s = orc.load_spec(spec)
-    _validate_spec(s)
+    _validate_spec(s, sandbox_mode=sandbox)
     ag = next((a for a in orc.load_agents() if a.name == agent), None)
     if ag is None:
         raise ValueError(f"no agent named {agent!r} in {orc.HOME / 'agents.toml'}")
-    return build_task(s, ag, tier, deliver_to)
+    return build_task(s, ag, tier, deliver_to, sandbox=sandbox)

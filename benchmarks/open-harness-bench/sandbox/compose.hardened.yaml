@@ -1,0 +1,26 @@
+services:
+  default:
+    build:
+      context: .
+      dockerfile: Dockerfile.hardened
+    image: ohb-hardened-sandbox:local
+    x-local: true
+    command: ["tail", "-f", "/dev/null"]
+    init: true
+    stop_grace_period: 1s
+    working_dir: /workspace
+    user: "65532:65532"
+    network_mode: none
+    read_only: true
+    ipc: none
+    cap_drop:
+      - ALL
+    security_opt:
+      - "no-new-privileges:true"
+    pids_limit: 128
+    mem_limit: 1g
+    memswap_limit: 1g
+    cpus: 2.0
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=128m,uid=65532,gid=65532,mode=1700
+      - /workspace:rw,nosuid,nodev,size=256m,uid=65532,gid=65532,mode=0700

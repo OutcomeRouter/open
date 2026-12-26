@@ -1407,5 +1407,341 @@ class Wave3Hardening(unittest.TestCase):
                 qualify_corpus.qualified_task_ids(m, q_bad_bool)
 
 
+def _hardened_docker_image_ready(image: str = "ohb-hardened-sandbox:local") -> bool:
+    import shutil
+
+    docker_bin = shutil.which("docker")
+    if not docker_bin:
+        return False
+    try:
+        info = subprocess.run(
+            [docker_bin, "info"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        if info.returncode != 0:
+            return False
+        img = subprocess.run(
+            [docker_bin, "image", "inspect", image],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        return img.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        return False
+
+
+class Wave4HardenedDockerSandbox(unittest.TestCase):
+    def _base_compose_dict(self) -> dict:
+        import yaml
+
+        from orbench.sandbox import hardened_docker_compose_path
+
+        return yaml.safe_load(hardened_docker_compose_path().read_text())
+
+    def _write_yaml(self, root: Path, name: str, data: dict) -> Path:
+        import yaml
+
+        p = root / name
+        p.write_text(yaml.safe_dump(data, sort_keys=False))
+        return p
+
+    def test_repo_hardened_compose_validates_and_resolves(self):
+        from orbench.sandbox import (
+            hardened_docker_compose_path,
+            resolve_sandbox,
+            validate_hardened_compose,
+        )
+
+        compose_path = hardened_docker_compose_path()
+        info = validate_hardened_compose(compose_path)
+        self.assertEqual(info["compose_path"], str(compose_path.resolve()))
+        self.assertEqual(len(info["compose_sha256"]), 64)
+        svc = info["services"]["default"]
+        self.assertEqual(svc["user"], "65532:65532")
+        self.assertEqual(svc["network_mode"], "none")
+        self.assertTrue(svc["read_only"])
+        self.assertTrue(svc["init"])
+        self.assertEqual(svc["ipc"], "none")
+        self.assertEqual(svc["pids_limit"], 128)
+        self.assertEqual(svc["mem_limit_bytes"], 1024**3)
+        self.assertEqual(svc["memswap_limit_bytes"], 1024**3)
+        self.assertEqual(svc["cpus"], 2.0)
+
+        self.assertEqual(resolve_sandbox("local"), "local")
+        self.assertEqual(resolve_sandbox("hardened-docker"), ("docker", str(compose_path.resolve())))
+        for bad_mode in ("docker", "privileged", "", "LOCAL", 123):
+            with self.subTest(mode=bad_mode), self.assertRaises(ValueError):
+                resolve_sandbox(bad_mode)  # type: ignore[arg-type]
+
+    def test_validate_hardened_compose_fails_closed_on_every_weakened_directive(self):
+        from orbench.sandbox import validate_hardened_compose
+
+        mutations = [
+            ("missing_network_mode", lambda d: d["services"]["default"].pop("network_mode")),
+            ("bridge_network_mode", lambda d: d["services"]["default"].__setitem__("network_mode", "bridge")),
+            ("host_network_mode", lambda d: d["services"]["default"].__setitem__("network_mode", "host")),
+            ("missing_read_only", lambda d: d["services"]["default"].pop("read_only")),
+            ("false_read_only", lambda d: d["services"]["default"].__setitem__("read_only", False)),
+            ("missing_init", lambda d: d["services"]["default"].pop("init")),
+            ("missing_ipc", lambda d: d["services"]["default"].pop("ipc")),
+            ("host_ipc", lambda d: d["services"]["default"].__setitem__("ipc", "host")),
+            ("missing_cap_drop", lambda d: d["services"]["default"].pop("cap_drop")),
+            ("partial_cap_drop", lambda d: d["services"]["default"].__setitem__("cap_drop", ["NET_RAW"])),
+            ("cap_add_present", lambda d: d["services"]["default"].__setitem__("cap_add", ["SYS_PTRACE"])),
+            ("missing_user", lambda d: d["services"]["default"].pop("user")),
+            ("root_user_name", lambda d: d["services"]["default"].__setitem__("user", "root")),
+            ("root_uid_zero", lambda d: d["services"]["default"].__setitem__("user", "0:0")),
+            ("root_uid_mixed", lambda d: d["services"]["default"].__setitem__("user", "0:65532")),
+            ("root_gid_mixed", lambda d: d["services"]["default"].__setitem__("user", "65532:0")),
+            ("missing_security_opt", lambda d: d["services"]["default"].pop("security_opt")),
+            ("empty_security_opt", lambda d: d["services"]["default"].__setitem__("security_opt", [])),
+            (
+                "seccomp_unconfined",
+                lambda d: d["services"]["default"]["security_opt"].append("seccomp:unconfined"),
+            ),
+            ("missing_pids_limit", lambda d: d["services"]["default"].pop("pids_limit")),
+            ("unlimited_pids_limit", lambda d: d["services"]["default"].__setitem__("pids_limit", -1)),
+            ("bool_pids_limit", lambda d: d["services"]["default"].__setitem__("pids_limit", True)),
+            ("missing_mem_limit", lambda d: d["services"]["default"].pop("mem_limit")),
+            ("missing_memswap_limit", lambda d: d["services"]["default"].pop("memswap_limit")),
+            ("swap_exceeds_mem", lambda d: d["services"]["default"].__setitem__("memswap_limit", "2g")),
+            ("missing_cpus", lambda d: d["services"]["default"].pop("cpus")),
+            ("bool_cpus", lambda d: d["services"]["default"].__setitem__("cpus", True)),
+            ("privileged_true", lambda d: d["services"]["default"].__setitem__("privileged", True)),
+            ("bind_volume", lambda d: d["services"]["default"].__setitem__("volumes", ["/:/host"])),
+            ("ports_exposed", lambda d: d["services"]["default"].__setitem__("ports", ["8080:8080"])),
+            ("devices_exposed", lambda d: d["services"]["default"].__setitem__("devices", ["/dev/kvm"])),
+            ("host_pid_ns", lambda d: d["services"]["default"].__setitem__("pid", "host")),
+            ("container_name_set", lambda d: d["services"]["default"].__setitem__("container_name", "fixed")),
+            ("env_file_set", lambda d: d["services"]["default"].__setitem__("env_file", ".env")),
+            ("missing_tmpfs", lambda d: d["services"]["default"].pop("tmpfs")),
+            (
+                "tmp_without_noexec",
+                lambda d: d["services"]["default"].__setitem__(
+                    "tmpfs",
+                    ["/tmp:rw,nosuid,nodev,size=128m", "/workspace:rw,nosuid,nodev,size=256m"],
+                ),
+            ),
+            (
+                "tmpfs_without_size",
+                lambda d: d["services"]["default"].__setitem__(
+                    "tmpfs",
+                    ["/tmp:rw,noexec,nosuid,nodev", "/workspace:rw,nosuid,nodev,size=256m"],
+                ),
+            ),
+            (
+                "missing_workspace_tmpfs",
+                lambda d: d["services"]["default"].__setitem__("tmpfs", ["/tmp:rw,noexec,nosuid,nodev,size=128m"]),
+            ),
+            (
+                "unhardened_sidecar",
+                lambda d: d["services"].__setitem__("sidecar", {"image": "alpine", "privileged": True}),
+            ),
+            ("missing_default_service", lambda d: d["services"].__setitem__("other", d["services"].pop("default"))),
+            ("top_level_volumes", lambda d: d.__setitem__("volumes", {"v": {}})),
+            ("top_level_networks", lambda d: d.__setitem__("networks", {"net": {}})),
+        ]
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            for label, mutate in mutations:
+                with self.subTest(case=label):
+                    data = self._base_compose_dict()
+                    mutate(data)
+                    p = self._write_yaml(root, f"{label}.yaml", data)
+                    with self.assertRaises(ValueError):
+                        validate_hardened_compose(p)
+
+            # Reject YAML aliases, duplicate keys, and symlinks
+            alias_yaml = root / "alias.yaml"
+            alias_yaml.write_text("base: &b\n  network_mode: none\nservices:\n  default: *b\n")
+            with self.assertRaisesRegex(ValueError, "aliases"):
+                validate_hardened_compose(alias_yaml)
+
+            dup_yaml = root / "dup.yaml"
+            dup_yaml.write_text("services:\n  default:\n    network_mode: bridge\n    network_mode: none\n")
+            with self.assertRaisesRegex(ValueError, "Duplicate"):
+                validate_hardened_compose(dup_yaml)
+
+            from orbench.sandbox import hardened_docker_compose_path
+
+            sym_yaml = root / "sym.yaml"
+            sym_yaml.symlink_to(hardened_docker_compose_path())
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                validate_hardened_compose(sym_yaml)
+
+    def test_outcome_suite_provenance_and_compare_with_hardened_docker(self):
+        from orbench.sandbox import hardened_docker_compose_path, validate_hardened_compose
+
+        compose_path = hardened_docker_compose_path()
+        expected_compose_sha = validate_hardened_compose(compose_path)["compose_sha256"]
+
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td) / "home"
+            home.mkdir()
+            (home / "agents.toml").write_text(
+                '[[agents]]\nname = "a"\ncmd = "true"\nprice_usd = 0.01\n'
+            )
+            spec_path = ROOT / "examples/fizzbuzz/spec.toml"
+            with mock.patch.object(orc, "HOME", home):
+                t_outcome = oe.outcome(str(spec_path), "a", sandbox="hardened-docker")
+                self.assertEqual(t_outcome.sandbox.type, "docker")
+                self.assertEqual(t_outcome.sandbox.config, str(compose_path.resolve()))
+                meta = t_outcome.dataset[0].metadata
+                self.assertEqual(meta["sandbox"], "hardened-docker")
+                self.assertEqual(meta["sandbox_compose_sha256"], expected_compose_sha)
+
+                t_suite = oe.suite(str(ROOT / "examples/fizzbuzz"), "a", sandbox="hardened-docker")
+                self.assertEqual(t_suite.sandbox.type, "docker")
+                self.assertEqual(t_suite.sandbox.config, str(compose_path.resolve()))
+                s_meta = t_suite.dataset[0].metadata
+                self.assertEqual(s_meta["sandbox"], "hardened-docker")
+                self.assertEqual(s_meta["sandbox_compose_sha256"], expected_compose_sha)
+
+                # deliver_to is refused under hardened-docker
+                with self.assertRaises(NotImplementedError):
+                    oe.outcome(str(spec_path), "a", deliver_to=str(Path(td) / "out"), sandbox="hardened-docker")
+
+                # Spec declaring sandbox = "hardened-docker" refuses silent downgrade to local
+                hd_dir = Path(td) / "hd_task"
+                (hd_dir / "work").mkdir(parents=True)
+                (hd_dir / "spec.toml").write_text(
+                    'type = "code"\ntask = "x"\nworkdir = "work"\nsandbox = "hardened-docker"\n'
+                    '[[checks]]\nname = "c"\nlevel = "tested"\ncmd = "true"\n'
+                )
+                with self.assertRaisesRegex(ValueError, "refusing to downgrade"):
+                    oe.outcome(str(hd_dir / "spec.toml"), "a", sandbox="local")
+                t_hd = oe.outcome(str(hd_dir / "spec.toml"), "a", sandbox="hardened-docker")
+                self.assertEqual(t_hd.sandbox.type, "docker")
+
+        # runner_sha256 covers sandbox.py, Dockerfile.hardened, and compose.hardened.yaml
+        spec = orc.load_spec(str(ROOT / "examples/fizzbuzz/spec.toml"))
+        agent = orc.Agent(name="a", cmd="true", price_usd=0.01)
+        base_hash = prov.experiment_metadata(spec, agent, "standard")["runner_sha256"]
+        orig_read = prov._read_regular_file
+        for target_name in ("sandbox.py", "Dockerfile.hardened", "compose.hardened.yaml"):
+            def fake_read(path: Path, max_bytes: int = prov.MAX_FIXTURE_FILE_BYTES, _t=target_name):
+                if path.name == _t:
+                    return b"# altered", 0o100644
+                return orig_read(path, max_bytes)
+
+            with mock.patch.object(prov, "_read_regular_file", side_effect=fake_read):
+                altered = prov.experiment_metadata(spec, agent, "standard")["runner_sha256"]
+            self.assertNotEqual(base_hash, altered, f"runner_sha256 did not cover {target_name}")
+
+        # compare.py enforces sandbox_compose_sha256 presence and parity for hardened-docker
+        from test_compare import arm
+
+        left = arm("solo", "pass")
+        left.samples[0].metadata["sandbox"] = "hardened-docker"
+        with self.assertRaisesRegex(ValueError, "sandbox_compose_sha256"):
+            compare.compare(left, copy.deepcopy(left))
+
+        left.samples[0].metadata["sandbox_compose_sha256"] = expected_compose_sha
+        right = copy.deepcopy(left)
+        self.assertEqual(compare.compare(left, right)["both_pass"], 1)
+        right.samples[0].metadata["sandbox_compose_sha256"] = "0" * 64
+        with self.assertRaisesRegex(ValueError, "sandbox_compose_sha256"):
+            compare.compare(left, right)
+
+    @unittest.skipUnless(_hardened_docker_image_ready(), "Docker daemon or ohb-hardened-sandbox:local unavailable")
+    def test_live_hardened_docker_containment(self):
+        from orbench.sandbox import hardened_docker_compose_path
+
+        compose = hardened_docker_compose_path()
+        project = f"ohb-test-{os.getpid()}"
+        try:
+            subprocess.run(
+                ["docker", "compose", "-p", project, "-f", str(compose), "up", "-d"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=120,
+            )
+            cid = subprocess.run(
+                ["docker", "compose", "-p", project, "-f", str(compose), "ps", "-q", "default"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            ).stdout.strip()
+            self.assertTrue(cid)
+
+            uid_res = subprocess.run(
+                ["docker", "exec", cid, "id", "-u"],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertEqual(uid_res.stdout.strip(), "65532")
+
+            ro_res = subprocess.run(
+                ["docker", "exec", cid, "sh", "-c", "touch /etc/pwn"],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertNotEqual(ro_res.returncode, 0)
+            self.assertIn("Read-only file system", ro_res.stderr)
+
+            net_res = subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    cid,
+                    "python3",
+                    "-c",
+                    "import socket; s=socket.socket(); s.settimeout(2); s.connect(('1.1.1.1', 80))",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            self.assertNotEqual(net_res.returncode, 0)
+            self.assertIn("Network is unreachable", net_res.stderr)
+
+            subprocess.run(
+                [
+                    "docker",
+                    "exec",
+                    cid,
+                    "python3",
+                    "-c",
+                    "import subprocess; subprocess.Popen(['sleep', '300'], start_new_session=True)",
+                ],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            )
+            top_out = subprocess.run(
+                ["docker", "top", cid],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=15,
+            ).stdout
+            self.assertIn("sleep 300", top_out)
+        finally:
+            subprocess.run(
+                ["docker", "compose", "-p", project, "-f", str(compose), "down", "--volumes", "--remove-orphans"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+        leftover = subprocess.run(
+            ["docker", "ps", "-a", "--filter", f"label=com.docker.compose.project={project}", "-q"],
+            check=True,
+            capture_output=True,
+            text=True,
+            timeout=15,
+        ).stdout.strip()
+        self.assertEqual(leftover, "")
+
+
 if __name__ == "__main__":
     unittest.main()

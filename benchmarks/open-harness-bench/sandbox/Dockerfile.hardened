@@ -1,0 +1,27 @@
+# Hardened unprivileged container sandbox for Open Harness Bench.
+# Intended for Inspect AI DockerSandboxEnvironment with a read-only rootfs,
+# dropped capabilities, no-new-privileges, disabled networking, and tmpfs scratch.
+FROM python:3.12-slim
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONNOUSERSITE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/tmp \
+    TMPDIR=/tmp
+
+# Remove sudo if present, strip all setuid/setgid bits across the rootfs, and
+# create a dedicated unprivileged user (uid/gid 65532) with isolated /workspace.
+RUN set -eux; \
+    rm -f /usr/bin/sudo /usr/sbin/sudo; \
+    find / -xdev -perm /6000 -type f -exec chmod a-s {} + 2>/dev/null || true; \
+    groupadd --gid 65532 ohb; \
+    useradd --uid 65532 --gid 65532 --home-dir /workspace --shell /bin/bash --no-create-home ohb; \
+    mkdir -p /workspace /tmp; \
+    chown 65532:65532 /workspace; \
+    chmod 0700 /workspace; \
+    chmod 1777 /tmp
+
+WORKDIR /workspace
+USER 65532:65532
+
+CMD ["tail", "-f", "/dev/null"]
