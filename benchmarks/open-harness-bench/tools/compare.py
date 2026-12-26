@@ -5,6 +5,7 @@ import json
 import random
 from collections import Counter
 from inspect_ai.log import read_eval_log
+from inspect_ai.scorer import CORRECT, INCORRECT
 
 BOOTSTRAP = {"seed": 0, "draws": 10000, "resampling_unit": "task"}
 
@@ -23,6 +24,27 @@ def attempts(log):
                     "timeout_minutes", "command_sha256", "agent", "worker_layers")
         if verdict not in {"pass", "fail"} or any(field not in meta for field in required):
             raise ValueError(f"Incomplete benchmark metadata for {sample.id}; rerun with the current runner")
+        # A verdict is only a claim until it agrees with the independent score
+        # and the complete ordered check plan committed by the task runner.
+        score = scores[0]
+        if score.value != (CORRECT if verdict == "pass" else INCORRECT):
+            raise ValueError(f"Score/verdict disagreement for {sample.id}")
+        plan, checks = meta.get("check_plan"), score.metadata.get("checks")
+        if (not isinstance(plan, list) or not plan or any(not isinstance(r, list) or len(r) != 3
+                or not isinstance(r[0], str) or not isinstance(r[1], str) or type(r[2]) is not bool for r in plan)
+                or not isinstance(checks, list) or any(not isinstance(r, dict) or type(r.get("passed")) is not bool for r in checks)):
+            raise ValueError(f"Missing or invalid check receipt for {sample.id}; rerun with current runner")
+        observed = [[r.get("name"), r.get("level"), r.get("withheld")] for r in checks]
+        if observed != plan[:len(checks)] or len(checks) > len(plan) or any(type(r.get("withheld")) is not bool for r in checks):
+            raise ValueError(f"Check receipt does not match the ordered plan for {sample.id}")
+        if verdict == "pass":
+            valid = len(checks) == len(plan) and all(r["passed"] for r in checks)
+        elif score.metadata.get("reason") == "agent_timeout":
+            valid = not checks and meta.get("agent_status") == "timeout"
+        else:
+            valid = bool(checks) and not checks[-1]["passed"] and all(r["passed"] for r in checks[:-1])
+        if not valid:
+            raise ValueError(f"Check receipt does not support verdict for {sample.id}")
         key = (str(sample.id), sample.epoch)
         if key in records:
             raise ValueError(f"Duplicate attempt {key}")
@@ -83,7 +105,7 @@ def compare(left_log, right_log):
     qualifications = set()
     for key in sorted(left):
         (before, a), (after, b) = left[key], right[key]
-        for field in ("fixture_sha256", "runner_sha256", "inspect_version", "sandbox", "tier", "timeout_minutes"):
+        for field in ("fixture_sha256", "runner_sha256", "inspect_version", "sandbox", "tier", "timeout_minutes", "check_plan"):
             if a[field] != b[field]:
                 raise ValueError(f"Unmatched {field} for {key}")
         for field in ("group_sha256", "corpus_split", "manifest_sha256", "expected_ids_sha256", "qualification_sha256"):
@@ -108,7 +130,7 @@ def compare(left_log, right_log):
         raise ValueError("Worker configuration changed within an arm.")
     fixtures = {}
     for (task, _), (_, meta) in [*left.items(), *right.items()]:
-        fixtures.setdefault(task, set()).add(meta["fixture_sha256"])
+        fixtures.setdefault(task, set()).add((meta["fixture_sha256"], json.dumps(meta["check_plan"], sort_keys=True)))
     for task, digests in fixtures.items():
         if len(digests) != 1:
             raise ValueError(f"Fixture changed across epochs for {task}")

@@ -262,7 +262,7 @@ Add `-T qualification=results/reference-qualification.json` to the
 manifest-selected suite to evaluate only reference-validated cases. Both
 arms must use an identical qualification report and selected split; mismatched
 reports, missing tasks, drift and fabricated statuses without check evidence are
-rejected. Keep raw task-weighted and group-weighted estimates distinct. The comparator checks scored IDs, epoch coverage and counts against Inspect’s declared evaluation metadata, so two identically truncated logs are rejected. This is a structural consistency check, not log authentication.
+rejected. Keep raw task-weighted and group-weighted estimates distinct. The comparator checks scored IDs, epoch coverage and counts against Inspect’s declared evaluation metadata, so two identically truncated logs are rejected. This is a structural consistency check, not log authentication. Current logs also commit an ordered check plan. The comparator rejects a score/verdict disagreement, a passing claim without every visible and withheld check, a failed claim without a stopping failed check, and an unsupported timeout claim. Earlier Inspect logs lacking check-plan metadata must be rerun; pinned historical recorded model traces and qualification artifacts are unchanged.
 The qualification is fixture consistency, not full semantic oracle correctness,
 privacy, or model-training decontamination.
 

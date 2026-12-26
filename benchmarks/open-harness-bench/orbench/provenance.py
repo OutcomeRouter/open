@@ -43,6 +43,7 @@ def experiment_metadata(spec, agent, tier):
         "agent": agent.name,
         "tier": tier,
         "fixture_sha256": task_identity(spec),
+        "check_plan": [[c.name, c.level, c.withheld] for c in spec.checks],
         "runner_sha256": fingerprint((name, (root / name).read_bytes()) for name in runner),
         "inspect_version": version("inspect-ai"),
         "sandbox": spec.sandbox,

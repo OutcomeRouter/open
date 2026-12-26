@@ -6,13 +6,20 @@ from types import SimpleNamespace as Row
 
 from tools.compare import compare
 from orbench.provenance import task_identity
+from inspect_ai.scorer import CORRECT, INCORRECT
+
+
+def receipt(verdict):
+    return Row(value=CORRECT if verdict == "pass" else INCORRECT,
+               metadata={"verdict": verdict, "checks": [{"name": "verify", "level": "tested", "withheld": True, "passed": verdict == "pass"}]})
 
 
 def arm(agent, verdict):
     metadata = dict(fixture_sha256="fixture", runner_sha256="runner", sandbox="local",
                     agent=agent, worker_layers={"coordination": agent}, command_sha256=agent,
-                    inspect_version="1", tier="standard", timeout_minutes=1)
-    score = Row(metadata={"verdict": verdict})
+                    inspect_version="1", tier="standard", timeout_minutes=1,
+                    check_plan=[["verify", "tested", True]])
+    score = receipt(verdict)
     return Row(status="success", samples=[Row(id="example", epoch=1, error=None,
                metadata=metadata, scores={"checks": score})])
 
@@ -22,7 +29,7 @@ def arm_samples(agent, rows):
     base = arm(agent, "fail").samples[0].metadata
     return Row(status="success", samples=[
         Row(id=task, epoch=epoch, error=None, metadata=dict(base),
-            scores={"checks": Row(metadata={"verdict": verdict})})
+            scores={"checks": receipt(verdict)})
         for task, epoch, verdict in rows])
 
 
@@ -65,6 +72,30 @@ class Comparison(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "Declared Inspect task IDs"):
             compare(log, log)
 
+    def test_score_verdict_mismatch_rejected(self):
+        log = arm("solo", "pass")
+        log.samples[0].scores["checks"].metadata["verdict"] = "fail"
+        with self.assertRaisesRegex(ValueError, "Score/verdict disagreement"):
+            compare(log, log)
+
+    def test_missing_hidden_check_and_forged_failure_rejected(self):
+        log = arm("solo", "pass")
+        log.samples[0].metadata["check_plan"].append(["hidden2", "tested", True])
+        with self.assertRaisesRegex(ValueError, "does not support verdict"):
+            compare(log, log)
+        fail = arm("solo", "fail")
+        fail.samples[0].scores["checks"].metadata["checks"][0]["passed"] = True
+        with self.assertRaisesRegex(ValueError, "does not support verdict"):
+            compare(fail, fail)
+
+    def test_timeout_only_when_recorded_and_empty(self):
+        log = arm("solo", "fail")
+        log.samples[0].scores["checks"].metadata.update(reason="agent_timeout", checks=[])
+        with self.assertRaisesRegex(ValueError, "does not support verdict"):
+            compare(log, log)
+        log.samples[0].metadata["agent_status"] = "timeout"
+        self.assertEqual(compare(log, log)["both_fail"], 1)
+
     def test_single_task_has_no_interval(self):
         report = compare(arm("solo", "fail"), arm("pair", "pass"))
         self.assertEqual(report["distinct_tasks"], 1)
@@ -104,7 +135,7 @@ class Comparison(unittest.TestCase):
         def sample(task, epoch, fixture):
             metadata = dict(arm("solo", "fail").samples[0].metadata, fixture_sha256=fixture)
             return Row(id=task, epoch=epoch, error=None, metadata=metadata,
-                       scores={"checks": Row(metadata={"verdict": "fail"})})
+                       scores={"checks": receipt("fail")})
 
         def log(*samples):
             return Row(status="success", samples=list(samples))
