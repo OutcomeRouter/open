@@ -409,19 +409,54 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
     return rescore(report, spec["release_gate"])
 
 
+def strict_json_loads(text):
+    def _reject_duplicates(pairs):
+        obj = {}
+        for key, value in pairs:
+            if key in obj:
+                raise ValueError(f"Duplicate JSON key: {key!r}")
+            obj[key] = value
+        return obj
+
+    return json.loads(text, object_pairs_hook=_reject_duplicates)
+
+
+def verify_run_spec(report, config_path=None):
+    digest = report.get("run_spec_sha256")
+    if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
+        raise ValueError("Replay report is missing a valid run_spec_sha256")
+    source = None
+    if config_path is not None:
+        candidate = config_path.read_bytes()
+        if sha256(candidate).hexdigest() != digest:
+            raise ValueError(f"run_spec_sha256 mismatch for {config_path}")
+        source = candidate
+    else:
+        for path in sorted(HERE.glob("*.yaml")):
+            candidate = path.read_bytes()
+            if sha256(candidate).hexdigest() == digest:
+                source = candidate
+                break
+        if source is None:
+            raise ValueError("run_spec_sha256 does not match any run spec config; pass --config")
+    if yaml.safe_load(source) != report.get("experiment"):
+        raise ValueError("Replay experiment spec does not match run_spec_sha256")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--out", type=Path, required=True)
-    parser.add_argument("--config", type=Path, default=HERE / "upgrade_repair.yaml")
+    parser.add_argument("--config", type=Path, default=None)
     parser.add_argument("--preflight", action="store_true", help="run only baseline and upgrade on development")
     parser.add_argument("--replay", type=Path, help="recompute decisions from saved authoritative events")
     parser.add_argument("--reference-only", action="store_true",
                         help="offline: run the scripted reference on both panels; exit 1 if any case is infeasible")
     args = parser.parse_args()
+    config_path = args.config or (HERE / "upgrade_repair.yaml")
     if args.reference_only:
         if args.replay or args.preflight:
             parser.error("--reference-only cannot be combined with --replay or --preflight")
-        spec = yaml.safe_load(args.config.read_bytes())
+        spec = yaml.safe_load(config_path.read_bytes())
         report = reference_only(spec)
         args.out.write_text(json.dumps(report, indent=2) + "\n")
         for entry in report["cases"]:
@@ -432,7 +467,8 @@ def main():
         print("reference feasible on both panels")
         return
     if args.replay:
-        report = json.loads(args.replay.read_text())
+        report = strict_json_loads(args.replay.read_text())
+        verify_run_spec(report, args.config)
         if "demo_decision" in report:
             report["superseded_relative_only_decision"] = report.pop("demo_decision")
             report.pop("meets_rollback_floor", None)
@@ -441,7 +477,7 @@ def main():
             gate = report["release_gate"]["thresholds"]
         report = rescore(report, gate)
     else:
-        source = args.config.read_bytes()
+        source = config_path.read_bytes()
         spec = yaml.safe_load(source)
         report = experiment(spec, preflight_only=args.preflight)
         report["run_spec_sha256"] = sha256(source).hexdigest()

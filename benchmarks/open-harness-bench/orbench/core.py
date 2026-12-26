@@ -27,17 +27,17 @@ DEFAULT_CONFIG = f'''# Benchmark agents. Each agent is a shell command run insid
 
 [[agents]]
 name = "demo-good"
-cmd = 'python3 "{{demo}}/good.py" "{{prompt_file}}"'
+cmd = 'python3 {{demo}}/good.py {{prompt_file}}'
 price_usd = 0.40
 
 [[agents]]
 name = "demo-flaky"
-cmd = 'python3 "{{demo}}/flaky.py" "{{prompt_file}}"'
+cmd = 'python3 {{demo}}/flaky.py {{prompt_file}}'
 price_usd = 0.15
 
 [[agents]]
 name = "demo-lazy"
-cmd = 'python3 "{{demo}}/lazy.py" "{{prompt_file}}"'
+cmd = 'python3 {{demo}}/lazy.py {{prompt_file}}'
 price_usd = 0.05
 
 # Real agents: uncomment and set a price (what one attempt costs you, pass or fail).
@@ -116,7 +116,10 @@ class Agent:
 
 
 def load_spec(path: str) -> Spec:
-    p = Path(path).resolve()
+    raw = Path(path)
+    if raw.is_symlink():
+        raise ValueError(f"Fixture symlinks are not supported: {raw}")
+    p = raw.resolve()
     d = tomllib.loads(p.read_text())
     checks = [Check(**c) for c in d.get("checks", [])]
     for c in checks:
@@ -137,7 +140,12 @@ def load_spec(path: str) -> Spec:
             sys.exit(f"companion {comp['name']!r} points back at OutcomeRouter; agents may not start their own runs")
     if d.get("sandbox", "local") not in ("local", "docker"):
         sys.exit("sandbox must be local or docker")
-    workdir = (p.parent / d.get("workdir", ".")).resolve()
+    raw_workdir = p.parent / d.get("workdir", ".")
+    if raw_workdir.is_symlink():
+        raise ValueError(f"Fixture symlinks are not supported: {raw_workdir}")
+    if (p.parent / "checks").is_symlink():
+        raise ValueError(f"Fixture symlinks are not supported: {p.parent / 'checks'}")
+    workdir = raw_workdir.resolve()
     if not workdir.is_dir():
         sys.exit(f"workdir {workdir} does not exist")
     if not str(d.get("task", "")).strip():

@@ -58,10 +58,10 @@ Inspect [every paired outcome](results/selection-ablation.json), the [one missed
 
 ## Run the comparison
 
-The experimental branch CI verifies Python 3.12.13 and 3.13.13 with hash-locked wheels from public PyPI, Bash, and Git. See [dependency and offline replay instructions](locks/README.md).
+CI verifies Python 3.12.13 and 3.13.13 with hash-locked wheels from public PyPI, Bash, and Git. See [dependency and offline replay instructions](locks/README.md).
 
 ```sh
-git clone --branch codex/ohb-reproducibility-hardening https://github.com/OutcomeRouter/open.git
+git clone https://github.com/OutcomeRouter/open.git
 cd open/benchmarks/open-harness-bench
 python3.13 -m venv .venv
 . .venv/bin/activate

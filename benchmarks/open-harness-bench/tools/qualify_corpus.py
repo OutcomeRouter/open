@@ -17,6 +17,10 @@ import hashlib
 import json
 import os
 import re
+try:
+    import resource
+except ImportError:
+    resource = None
 from pathlib import Path
 import shutil
 import subprocess
@@ -40,6 +44,8 @@ def reference_sources(paths):
     refs = {}
     sources = {}
     for collection, path in sorted(paths.items()):
+        if path.is_symlink():
+            raise ValueError(f"reference Arrow path cannot be a symlink: {path}")
         with pa.memory_map(str(path)) as f:
             rows = pa.ipc.open_stream(f).read_all().to_pylist()
         sources[collection] = {
@@ -79,6 +85,11 @@ def run_checks(spec, code=None, timeout=30):
             env = {"PATH": str(Path(sys.executable).parent) + os.pathsep + "/usr/bin:/bin",
                    "HOME": td, "TMPDIR": td, "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
             failure = None
+            def _limit_fsize():
+                if resource is not None:
+                    limit = 4 * 1024 * 1024
+                    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
+
             try:
                 # Capture only a bounded tail *for classification*. Never
                 # retain or serialize raw stderr/tracebacks or answer text.
@@ -86,6 +97,7 @@ def run_checks(spec, code=None, timeout=30):
                     proc = subprocess.run(["bash", "-c", expand(check.cmd, spec, str(dst))],
                                       cwd=work, env=env, stdin=subprocess.DEVNULL,
                                           stdout=subprocess.DEVNULL, stderr=errors,
+                                          preexec_fn=_limit_fsize if resource is not None else None,
                                           timeout=min(timeout, check.timeout_s))
                     status = "pass" if proc.returncode == 0 else "reject"
                     if status == "reject":
@@ -107,7 +119,11 @@ def run_checks(spec, code=None, timeout=30):
 
 
 def qualify(path, refs, timeout=30, external=None):
+    if path.is_symlink() or path.parent.is_symlink() or any(p.is_symlink() for p in path.parent.rglob("*")):
+        raise ValueError("qualification task directory cannot contain symlinks")
     spec = load_spec(str(path))
+    if not spec.workdir.is_relative_to(spec.path.parent):
+        raise ValueError("qualification workdir must stay inside task folder")
     fixture = task_identity(spec)
     taskid = path.parent.parent.name + "/" + path.parent.name
     collection = path.parent.parent.name
@@ -116,10 +132,6 @@ def qualify(path, refs, timeout=30, external=None):
     params = synthetic_params(path)
     reference = None
     origin = None
-    if any(p.is_symlink() for p in spec.path.parent.rglob("*")):
-        raise ValueError("qualification task directory cannot contain symlinks")
-    if not spec.workdir.is_relative_to(spec.path.parent):
-        raise ValueError("qualification workdir must stay inside task folder")
     external_row = (external or {}).get(taskid)
     if external_row is not None:
         if external_row["fixture_sha256"] != fixture:
@@ -243,6 +255,8 @@ def main(argv=None):
     refs, sources = reference_sources(paths) if paths else ({}, {})
     external = None
     if args.reference_bundle:
+        if args.reference_bundle.is_symlink():
+            parser.error("reference bundle cannot be a symlink")
         # Do not accidentally persist evaluator-owned inputs or row-level
         # output to the public checkout. Explicit local input, no upload.
         checkout = Path(__file__).resolve().parents[3]
@@ -264,12 +278,17 @@ def main(argv=None):
         result.pop("rows")
         result.pop("by_collection")
     text = json.dumps(result, indent=2, sort_keys=True) + "\n"
+    if args.out.is_symlink():
+        raise ValueError(f"refusing to write output via symlink: {args.out}")
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
     if external is not None:
-        fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o600)
         with os.fdopen(fd, "w") as output:
             output.write(text)
     else:
-        args.out.write_text(text)
+        fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | nofollow, 0o644)
+        with os.fdopen(fd, "w") as output:
+            output.write(text)
 
     print(result["counts"])
     return int(bool(result["counts"].get("unqualified")) or

@@ -6,12 +6,16 @@ on:
       - 'benchmarks/open-harness-bench/**'
       - 'formal/Clarification.*'
       - 'formal/check_clarification.py'
+      - 'formal/Settlement.*'
+      - 'formal/check_settlement.py'
       - '.github/workflows/open-harness-bench.yml'
   pull_request:
     paths:
       - 'benchmarks/open-harness-bench/**'
       - 'formal/Clarification.*'
       - 'formal/check_clarification.py'
+      - 'formal/Settlement.*'
+      - 'formal/check_settlement.py'
       - '.github/workflows/open-harness-bench.yml'
 
 permissions:
@@ -75,6 +79,9 @@ jobs:
           curl --fail --silent --show-error --location https://github.com/tlaplus/tlaplus/releases/download/v1.7.4/tla2tools.jar -o "$RUNNER_TEMP/tla2tools.jar"
           echo "936a262061c914694dfd669a543be24573c45d5aa0ff20a8b96b23d01e050e88  $RUNNER_TEMP/tla2tools.jar" | sha256sum --check
           python check_clarification.py "$RUNNER_TEMP/tla2tools.jar"
+      - name: Check settlement invariants and counterexample
+        working-directory: formal
+        run: python check_settlement.py "$RUNNER_TEMP/tla2tools.jar"
       - name: Verify recorded prefix and upgrade replays (no model calls)
         run: |
           "$RUNNER_TEMP/replay312/bin/python" experiments/exchange_rl/prefix_interaction_probe.py --replay results/prefix-interaction-probe.json --out "$RUNNER_TEMP/prefix.json"

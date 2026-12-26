@@ -22,7 +22,7 @@ import random
 from dataclasses import dataclass
 from pathlib import Path
 
-HIDDEN_HEADER = "import os, sys\nsys.path.insert(0, os.getcwd())\n"
+HIDDEN_HEADER = "import os, sys\nsys.path.append(os.getcwd())\n"
 
 
 @dataclass
@@ -135,7 +135,7 @@ def from_class_eval(s) -> Imported:
     files, visible, protect = examples_check(skeleton)
     runner = ("\nimport unittest as _ut\n_s = _ut.TestSuite()\n"
               + "".join(f"_s.addTests(_ut.defaultTestLoader.loadTestsFromTestCase({t}))\n" for t in test_classes)
-              + "_r = _ut.TextTestRunner(verbosity=1).run(_s)\nsys.exit(0 if _r.wasSuccessful() else 1)")
+              + "_r = _ut.TextTestRunner(verbosity=1).run(_s)\nif not _r.wasSuccessful():\n    sys.exit(1)")
     return Imported(
         name=f"classeval-{md['task_id'].split('_')[-1]}", source=md["task_id"], type="code-class",
         task=(f"Implement every method of `{cls}` in solution.py so it does what its docstrings say. "
