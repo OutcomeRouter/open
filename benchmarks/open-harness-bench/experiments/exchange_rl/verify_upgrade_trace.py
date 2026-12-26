@@ -8,7 +8,7 @@ from environment import ACTIONS
 from exchange_fixture import start_episode
 
 
-def verify_trace(row, case, max_steps):
+def verify_trace(row, case, max_steps, *, expected_actor=None):
     """Return the authoritative flattened event list for a stored episode row.
 
     ``row`` has the shape written by ``model_skill_ablation.run_episode``;
@@ -28,10 +28,14 @@ def verify_trace(row, case, max_steps):
         raise ValueError(f"{row['case']}: fixture_events disagree with replay")
     for index, step in enumerate(steps, 1):
         where = f"{row['case']} step {index}"
+        if not isinstance(step, dict):
+            raise ValueError(f"{where}: step record must be a mapping")
         if terminal is not None:
             raise ValueError(f"{where}: step recorded after terminal {terminal!r}")
-        if step.get("step") != index:
+        if type(step.get("step")) is not int or step.get("step") != index:
             raise ValueError(f"{where}: step number {step.get('step')!r} is out of order")
+        if expected_actor is not None and step.get("actor") != expected_actor:
+            raise ValueError(f"{where}: step actor {step.get('actor')!r} does not match expected {expected_actor!r}")
         if step.get("observation_before") != list(observation):
             raise ValueError(f"{where}: observation_before disagrees with replay")
 

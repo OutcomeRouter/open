@@ -24,11 +24,16 @@ Any problem raises ``LayerError``; no partial result is returned.
 
 from __future__ import annotations
 
+import errno
 import hashlib
+import os
 import re
+import stat
 from pathlib import Path
 
 __all__ = ["LayerError", "load_layer_manifest", "resolve_layers"]
+
+MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
 
 _LAYER_KEYS = {"kind", "artifact", "digest", "base_model"}
 _BASE_MODEL_KEYS = {"id", "revision"}
@@ -80,20 +85,67 @@ def _normalize_base_model(value, where: str) -> dict:
     }
 
 
-def _read_artifact(manifest_dir: Path, name: str, rel: str) -> bytes:
+def _read_artifact(manifest_dir: Path, name: str, rel: str, *, max_bytes: int = MAX_ARTIFACT_BYTES) -> bytes:
     where = f"layer {name!r}"
-    if not rel or Path(rel).is_absolute():
+    if not rel or "\x00" in rel or Path(rel).is_absolute():
         raise LayerError(f"{where}: artifact must be a relative path")
     root = manifest_dir.resolve()
     # realpath resolves symlinks, so a link pointing outside the manifest
     # directory fails the containment check below.
-    target = (root / rel).resolve()
-    if not target.is_relative_to(root):
+    resolved = (root / rel).resolve()
+    if not resolved.is_relative_to(root):
         raise LayerError(f"{where}: artifact escapes manifest directory")
-    if not target.is_file():
-        raise LayerError(f"{where}: artifact is not a readable file")
-    with open(target, "rb") as handle:  # read exactly once
-        return handle.read()
+    rel_norm = os.path.normpath(rel)
+    if os.path.isabs(rel_norm) or rel_norm in ("", ".", "..") or rel_norm.startswith(".." + os.sep):
+        raise LayerError(f"{where}: artifact escapes manifest directory")
+    parts = [p for p in Path(rel_norm).parts if p not in ("", ".")]
+    if not parts or any(p == ".." for p in parts):
+        raise LayerError(f"{where}: artifact escapes manifest directory")
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | nofollow
+    file_flags = os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0)
+    try:
+        cur_fd = os.open(root, dir_flags)
+    except OSError as exc:
+        raise LayerError(f"{where}: manifest directory is not readable") from exc
+    fd = -1
+    try:
+        for seg in parts[:-1]:
+            try:
+                next_fd = os.open(seg, dir_flags, dir_fd=cur_fd)
+            except OSError as exc:
+                if exc.errno == errno.ELOOP:
+                    raise LayerError(f"{where}: artifact symlinks are not supported") from exc
+                raise LayerError(f"{where}: artifact is not a readable file") from exc
+            old_fd = cur_fd
+            cur_fd = next_fd
+            os.close(old_fd)
+        try:
+            fd = os.open(parts[-1], file_flags, dir_fd=cur_fd)
+        except OSError as exc:
+            if exc.errno == errno.ELOOP:
+                raise LayerError(f"{where}: artifact symlinks are not supported") from exc
+            raise LayerError(f"{where}: artifact is not a readable file") from exc
+    finally:
+        os.close(cur_fd)
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise LayerError(f"{where}: artifact is not a regular file")
+        chunks = []
+        total = 0
+        limit = max_bytes + 1
+        while total < limit:
+            chunk = os.read(fd, min(65536, limit - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        if total > max_bytes:
+            raise LayerError(f"{where}: artifact exceeds {max_bytes} bytes")
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
 
 
 def _check_layer(name, definition):

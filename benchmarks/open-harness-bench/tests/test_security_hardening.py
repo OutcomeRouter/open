@@ -309,6 +309,11 @@ class EvalAndProvenanceReliability(unittest.TestCase):
             log = SimpleNamespace(
                 status="success",
                 samples=[SimpleNamespace(id="t1", epoch=1, error=None, metadata=meta, scores={"spec_checks": score})],
+                eval=SimpleNamespace(
+                    config=SimpleNamespace(epochs=1),
+                    dataset=SimpleNamespace(samples=1, sample_ids=["t1"]),
+                ),
+                results=SimpleNamespace(total_samples=1, completed_samples=1, logged_samples=None),
             )
             self.assertEqual(compare.compare(log, copy.deepcopy(log))["both_fail"], 1)
 
@@ -339,10 +344,11 @@ class EvalAndProvenanceReliability(unittest.TestCase):
             state = SimpleNamespace(metadata={"fixture_sha256": prov.task_identity(spec)})
             with mock.patch.object(oe, "sandbox", return_value=CapturingSandbox()):
                 asyncio.run(oe.shell_agent(agent, spec, "standard")(state, None))
-            self.assertEqual(recorded["timeout"], 1)
-            self.assertIn("'/tmp/weird $(touch pwn) dir/.orbench/PROMPT.md'", recorded["cmd"][2])
-            self.assertIn("'/tmp/weird $(touch pwn) dir'", recorded["cmd"][2])
-            self.assertIn("'/tmp/weird $(touch pwn) dir/.orbench/mcp.json'", recorded["cmd"][2])
+            self.assertEqual(recorded["cmd"][4], "1")
+            self.assertGreaterEqual(recorded["timeout"], 1)
+            self.assertIn("'/tmp/weird $(touch pwn) dir/.orbench/PROMPT.md'", recorded["cmd"][-1])
+            self.assertIn("'/tmp/weird $(touch pwn) dir'", recorded["cmd"][-1])
+            self.assertIn("'/tmp/weird $(touch pwn) dir/.orbench/mcp.json'", recorded["cmd"][-1])
 
     def test_files_checks_relative_git_and_rejects_withheld_workdir_leak_and_milestones(self):
         with tempfile.TemporaryDirectory() as td:
@@ -446,32 +452,32 @@ class JudgeHardening(unittest.TestCase):
             sym = root / "sym.md"
             sym.symlink_to(report)
 
-            # Symlink input rejected
-            self.assertEqual(judge.main(["--rubric", "ok", str(sym)]), 1)
-            # Missing file rejected
-            self.assertEqual(judge.main(["--rubric", "ok", str(root / "missing.md")]), 1)
-
-            # Runs inside clean temp cwd (CLAUDE.md absent)
-            probe_cmd = (
-                "python3 -c 'import json, os; "
-                "assert not os.path.exists(\"CLAUDE.md\"); "
-                "print(json.dumps({\"pass\": True, \"reason\": \"clean\"}))'"
-            )
             old_cwd = os.getcwd()
             try:
                 os.chdir(root)
+                # Symlink input rejected
+                self.assertEqual(judge.main(["--rubric", "ok", "sym.md"]), 1)
+                # Missing file rejected
+                self.assertEqual(judge.main(["--rubric", "ok", "missing.md"]), 1)
+
+                # Runs inside clean temp cwd (CLAUDE.md absent)
+                probe_cmd = (
+                    "python3 -c 'import json, os; "
+                    "assert not os.path.exists(\"CLAUDE.md\"); "
+                    "print(json.dumps({\"pass\": True, \"reason\": \"clean\"}))'"
+                )
                 with mock.patch.dict(os.environ, {"OR_JUDGE_CMD": probe_cmd}):
-                    self.assertEqual(judge.main(["--rubric", "ok", str(report)]), 0)
+                    self.assertEqual(judge.main(["--rubric", "ok", "report.md"]), 0)
+
+                # Nonzero exit returns 2 even if stdout contains pass JSON
+                with mock.patch.dict(os.environ, {"OR_JUDGE_CMD": 'echo \'{"pass": true, "reason": "x"}\'; exit 1'}):
+                    self.assertEqual(judge.main(["--rubric", "ok", "report.md"]), 2)
+
+                # Malformed JSON returns 2 instead of raising JSONDecodeError
+                with mock.patch.dict(os.environ, {"OR_JUDGE_CMD": 'echo \'{"pass": true, broken}\''}):
+                    self.assertEqual(judge.main(["--rubric", "ok", "report.md"]), 2)
             finally:
                 os.chdir(old_cwd)
-
-            # Nonzero exit returns 2 even if stdout contains pass JSON
-            with mock.patch.dict(os.environ, {"OR_JUDGE_CMD": 'echo \'{"pass": true, "reason": "x"}\'; exit 1'}):
-                self.assertEqual(judge.main(["--rubric", "ok", str(report)]), 2)
-
-            # Malformed JSON returns 2 instead of raising JSONDecodeError
-            with mock.patch.dict(os.environ, {"OR_JUDGE_CMD": 'echo \'{"pass": true, broken}\''}):
-                self.assertEqual(judge.main(["--rubric", "ok", str(report)]), 2)
 
 
 class VerifyHardening(unittest.TestCase):
@@ -492,9 +498,15 @@ class VerifyHardening(unittest.TestCase):
                 verify.validate_url(bad)
 
         # Public literal IP over HTTPS allowed
-        self.assertEqual(verify.validate_url("https://93.184.216.34/verify"), "https://93.184.216.34/verify")
+        self.assertEqual(
+            verify.validate_url("https://93.184.216.34/verify"),
+            ("https://93.184.216.34/verify", ("93.184.216.34",)),
+        )
         # Explicit localhost opt-in allowed only for loopback
-        self.assertEqual(verify.validate_url("http://127.0.0.1:8080/v", allow_localhost_http=True), "http://127.0.0.1:8080/v")
+        self.assertEqual(
+            verify.validate_url("http://127.0.0.1:8080/v", allow_localhost_http=True),
+            ("http://127.0.0.1:8080/v", ("127.0.0.1",)),
+        )
         with self.assertRaises(ValueError):
             verify.validate_url("http://93.184.216.34/v", allow_localhost_http=True)
 
@@ -518,8 +530,13 @@ class VerifyHardening(unittest.TestCase):
             real.write_text("ok")
             sym = root / "sym.txt"
             sym.symlink_to(real)
-            self.assertEqual(verify.main(["https://93.184.216.34/verify", str(root / "missing.txt")]), 1)
-            self.assertEqual(verify.main(["https://93.184.216.34/verify", str(sym)]), 1)
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(root)
+                self.assertEqual(verify.main(["https://93.184.216.34/verify", "missing.txt"]), 1)
+                self.assertEqual(verify.main(["https://93.184.216.34/verify", "sym.txt"]), 1)
+            finally:
+                os.chdir(old_cwd)
 
     def test_a2a_origin_mismatch_and_cross_origin_redirect_strip_auth(self):
         seen_auth = {}

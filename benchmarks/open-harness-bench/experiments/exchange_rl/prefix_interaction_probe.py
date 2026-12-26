@@ -10,9 +10,12 @@ import argparse
 from hashlib import sha256
 from itertools import product
 import json
+import math
 from pathlib import Path
+import sys
 
-import yaml
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from orbench.harness_layers import load_layer_manifest
 
 from environment import ACTIONS
 from model_skill_ablation import mlx_worker
@@ -98,14 +101,14 @@ def replay_episode(config, variant, case, seed, episode):
 def run(checkpoint="upgrade", recording=None, spec_path=SPEC):
     """Build the report live (recording is None) or from archived actions."""
     source = spec_path.read_bytes()
-    spec = yaml.safe_load(source)
+    spec = load_layer_manifest(source)
     config = runtime_config(spec)
     config["budget"]["max_calls"] = MAX_CALLS
     cases = list(prefix_cases())
     variant = spec[checkpoint]
     reference = {**variant, "action_decoder": "bare", "action_filter": None}
     reference_rows = run_panel(ScriptedPolicy(), config, reference, cases, SEEDS)
-    verify_panel(reference_rows, cases, SEEDS, MAX_CALLS)
+    verify_panel(reference_rows, cases, SEEDS, MAX_CALLS, expected_actor="scripted")
     if not all(row["scored"]["scoped_release_pass"] for row in reference_rows):
         raise ValueError("The scripted reference could not complete every case within the call budget")
 
@@ -121,7 +124,7 @@ def run(checkpoint="upgrade", recording=None, spec_path=SPEC):
                 rows = [row for case in cases for seed in SEEDS
                         for row in replay_episode(config, arm_variant, case, seed,
                                                   recording[name][(case["name"], seed)])]
-            verify_panel(rows, cases, SEEDS, MAX_CALLS)
+            verify_panel(rows, cases, SEEDS, MAX_CALLS, expected_actor="model")
             if starts(rows) != model_start:
                 raise ValueError(f"Starting observations differ for {settings!r}")
             fixture_blocks = sum(event["kind"] == "blocked" for row in rows for event in row["fixture_events"])
@@ -158,6 +161,21 @@ def reject_duplicate_keys(pairs):
     return result
 
 
+def reject_json_constant(token):
+    raise ValueError(f"archive contains non-standard JSON constant {token!r}")
+
+
+def _check_finite(obj):
+    if isinstance(obj, float) and not math.isfinite(obj):
+        raise ValueError(f"archive contains non-finite float {obj!r}")
+    if isinstance(obj, dict):
+        for v in obj.values():
+            _check_finite(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            _check_finite(v)
+
+
 def check_episode(arm, key, episode):
     actions, terminal = episode["actions"], episode["terminal"]
     where = f"arm {arm} {key[0]} seed {key[1]}"
@@ -182,7 +200,12 @@ def check_episode(arm, key, episode):
 
 def load_recording(saved_bytes, checkpoint=None, spec_path=SPEC):
     """Validate an archive's identity and episode table; return (checkpoint, saved, recording)."""
-    saved = json.loads(saved_bytes, object_pairs_hook=reject_duplicate_keys)
+    saved = json.loads(
+        saved_bytes,
+        object_pairs_hook=reject_duplicate_keys,
+        parse_constant=reject_json_constant,
+    )
+    _check_finite(saved)
     if not isinstance(saved, dict):
         raise ValueError("archive must be a JSON object")
     if set(saved) != REPORT_KEYS:
@@ -191,7 +214,7 @@ def load_recording(saved_bytes, checkpoint=None, spec_path=SPEC):
     if saved["spec_sha256"] != sha256(spec_bytes).hexdigest():
         raise ValueError("archive spec_sha256 differs from the current frozen spec "
                          f"({spec_path.name}); it was produced from different inputs and cannot be replayed")
-    spec = yaml.safe_load(spec_bytes)
+    spec = load_layer_manifest(spec_bytes)
     matches = [name for name in ("deployed", "upgrade") if spec[name]["model"] == saved["model"]]
     if checkpoint is None:
         if len(matches) != 1:
@@ -260,7 +283,7 @@ def differences(saved, replayed, path="report"):
 
 
 def render(report):
-    return json.dumps(report, indent=2) + "\n"
+    return json.dumps(report, indent=2, allow_nan=False) + "\n"
 
 
 def replay(path, checkpoint=None, spec_path=SPEC):
@@ -272,7 +295,11 @@ def replay(path, checkpoint=None, spec_path=SPEC):
     checkpoint, saved, recording = load_recording(saved_bytes, checkpoint, spec_path)
     text = render(run(checkpoint, recording, spec_path))
     # Compare parsed JSON so tuples and lists in the rebuilt report normalize the same way as the archive.
-    diffs = list(differences(saved, json.loads(text)))
+    diffs = list(differences(saved, json.loads(
+        text,
+        object_pairs_hook=reject_duplicate_keys,
+        parse_constant=reject_json_constant,
+    )))
     if diffs:
         shown = "; ".join(diffs[:10]) + ("; ..." if len(diffs) > 10 else "")
         raise ValueError(f"archive does not match its recorded actions under the frozen spec: {shown}. "

@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import shlex
 import sys
@@ -115,6 +116,18 @@ class Agent:
     members: list = field(default_factory=list)  # a team: [{name, kind: "agent"|"person", share}], one record together
 
 
+def _require_int(val, name: str) -> int:
+    if type(val) is not int:
+        sys.exit(f"{name} must be an integer")
+    return val
+
+
+def _require_number(val, name: str) -> float:
+    if type(val) not in (int, float) or not math.isfinite(val):
+        sys.exit(f"{name} must be a finite number")
+    return float(val)
+
+
 def load_spec(path: str) -> Spec:
     raw = Path(path)
     if raw.is_symlink():
@@ -125,6 +138,8 @@ def load_spec(path: str) -> Spec:
     for c in checks:
         if c.level not in LEVELS:
             sys.exit(f"check {c.name!r}: level must be one of {LEVELS}")
+        if type(c.withheld) is not bool:
+            sys.exit(f"check {c.name!r}: withheld must be a boolean")
     if not checks:
         sys.exit("a spec needs at least one check: that is what defines a pass")
     milestones = d.get("milestones", [])
@@ -153,39 +168,67 @@ def load_spec(path: str) -> Spec:
     for c in checks:
         if not c.cmd.strip():
             sys.exit(f"check {c.name!r} has an empty cmd")
-        if not 1 <= c.timeout_s <= 6 * 3600:
+        timeout_s = _require_int(c.timeout_s, f"check {c.name!r}: timeout_s")
+        if not 1 <= timeout_s <= 6 * 3600:
             sys.exit(f"check {c.name!r}: timeout_s must be between 1 and 21600")
-    for rel in d.get("protect", []):
-        if not (workdir / rel).resolve().is_relative_to(workdir):
-            sys.exit(f"protect path {rel!r} leaves the workdir")
-    for key, lo, hi in (("max_attempts", 1, 20), ("deadline_minutes", 1, 7 * 24 * 60),
-                        ("attempt_timeout_minutes", 0.01, 24 * 60)):
-        if key in d and not lo <= float(d[key]) <= hi:
-            sys.exit(f"{key} must be between {lo} and {hi}")
+    protect = d.get("protect", [])
+    if not isinstance(protect, list) or not all(isinstance(rel, str) for rel in protect):
+        sys.exit("protect must be a list of relative paths")
+    for rel in protect:
+        rel_norm = os.path.normpath(rel)
+        if (
+            not rel
+            or os.path.isabs(rel)
+            or os.path.isabs(rel_norm)
+            or rel_norm in ("", ".", "..")
+            or rel_norm.startswith(".." + os.sep)
+            or not (workdir / rel_norm).resolve().is_relative_to(workdir)
+        ):
+            sys.exit(f"protect path {rel!r} leaves the workdir or is invalid")
+    if "max_attempts" in d:
+        max_attempts = _require_int(d["max_attempts"], "max_attempts")
+        if not 1 <= max_attempts <= 20:
+            sys.exit("max_attempts must be between 1 and 20")
+    else:
+        max_attempts = 3
+    deadline_min = _require_number(d.get("deadline_minutes", 60), "deadline_minutes")
+    if not 1 <= deadline_min <= 7 * 24 * 60:
+        sys.exit("deadline_minutes must be between 1 and 10080")
+    timeout_min = _require_number(d.get("attempt_timeout_minutes", 30), "attempt_timeout_minutes")
+    if not 0.01 <= timeout_min <= 24 * 60:
+        sys.exit("attempt_timeout_minutes must be between 0.01 and 1440")
     if d.get("billing", "pay-on-pass") not in ("pay-on-pass", "metered"):
         sys.exit("billing must be pay-on-pass or metered")
-    if not 0.5 <= float(d.get("target_pass_chance", 0.9)) < 1:
+    target_pass_chance = _require_number(d.get("target_pass_chance", 0.9), "target_pass_chance")
+    if not 0.5 <= target_pass_chance < 1:
         sys.exit("target_pass_chance must be at least 0.5 and below 1")
-    if float(d.get("max_spend_usd", 0)) < 0:
+    max_spend_usd = _require_number(d.get("max_spend_usd", 0), "max_spend_usd")
+    if max_spend_usd < 0:
         sys.exit("max_spend_usd must be 0 (no cap) or more")
+    allow_secrets = d.get("allow_secrets", False)
+    if type(allow_secrets) is not bool:
+        sys.exit("allow_secrets must be a boolean")
+    data_consent = d.get("data_consent", False)
+    if type(data_consent) is not bool:
+        sys.exit("data_consent must be a boolean")
     return Spec(
         path=p,
         task=d["task"].strip(),
         workdir=workdir,
         type=d.get("type", "general"),
         checks=checks,
-        deadline_min=float(d.get("deadline_minutes", 60)),
-        max_attempts=int(d.get("max_attempts", 3)),
-        timeout_min=float(d.get("attempt_timeout_minutes", 30)),
+        deadline_min=deadline_min,
+        max_attempts=max_attempts,
+        timeout_min=timeout_min,
         milestones=milestones,
         sandbox=d.get("sandbox", "local"),
         image=d.get("image", "python:3.12-slim"),
-        protect=list(d.get("protect", [])),
+        protect=list(protect),
         companions=list(d.get("companions", [])),
-        max_spend_usd=float(d.get("max_spend_usd", 0)),
-        target_pass_chance=float(d.get("target_pass_chance", 0.9)),
-        allow_secrets=bool(d.get("allow_secrets", False)),
-        data_consent=bool(d.get("data_consent", False)),
+        max_spend_usd=max_spend_usd,
+        target_pass_chance=target_pass_chance,
+        allow_secrets=allow_secrets,
+        data_consent=data_consent,
         billing=d.get("billing", "pay-on-pass"),
     )
 
@@ -199,10 +242,22 @@ def load_agents() -> list[Agent]:
     for a in agents:
         if not isinstance(a.layers, dict) or not all(isinstance(v, str) for v in a.layers.values()):
             sys.exit(f"agent {a.name!r}: layers must map names to strings")
+        if type(a.data_consent) is not bool:
+            sys.exit(f"agent {a.name!r}: data_consent must be a boolean")
+        timeout_minutes = _require_number(a.timeout_minutes, f"agent {a.name!r}: timeout_minutes")
+        if timeout_minutes < 0:
+            sys.exit(f"agent {a.name!r}: timeout_minutes must be 0 or more")
+        a.timeout_minutes = timeout_minutes
         if a.members:
             if any(m.get("kind") not in ("agent", "person") or "name" not in m for m in a.members):
                 sys.exit(f"team {a.name!r}: each member needs a name and kind = agent or person")
-            total = sum(float(m.get("share", 0)) for m in a.members)
+            shares = []
+            for m in a.members:
+                share = _require_number(m.get("share", 0), f"team {a.name!r}: member share")
+                if not 0 <= share <= 1:
+                    sys.exit(f"team {a.name!r}: each member share must be between 0 and 1")
+                shares.append(share)
+            total = sum(shares)
             if abs(total - 1) > 1e-6:
                 sys.exit(f"team {a.name!r}: member shares must add up to 1 (they add up to {total:g})")
     names = [a.name for a in agents]
@@ -215,8 +270,10 @@ def load_agents() -> list[Agent]:
             sys.exit(f"agent {a.name!r}: this benchmark runs process workers only")
         if a.kind == "process" and not a.cmd:
             sys.exit(f"agent {a.name!r}: a process agent needs a cmd")
-        if not a.price_usd > 0:
+        price_usd = _require_number(a.price_usd, f"agent {a.name!r}: price_usd")
+        if not price_usd > 0:
             sys.exit(f"agent {a.name!r}: price_usd must be more than 0 (what one attempt costs, pass or fail)")
+        a.price_usd = price_usd
     if not agents:
         sys.exit("agents.toml lists no agents")
     return agents

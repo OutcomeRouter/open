@@ -52,8 +52,12 @@ class CorpusManifest(unittest.TestCase):
         self.assertEqual(result["group_weighted"]["delta_right_minus_left"], 0)
         self.assertEqual(result["group_weighted"]["bootstrap"]["resampling_unit"], "group")
         partial_left, partial_right = copy.deepcopy(left), copy.deepcopy(right)
-        partial_left.samples.pop()
-        partial_right.samples.pop()
+        for arm in (partial_left, partial_right):
+            arm.samples.pop()
+            arm.eval.dataset.samples = 2
+            arm.eval.dataset.sample_ids = ["a", "b"]
+            arm.results.total_samples = 2
+            arm.results.completed_samples = 2
         with self.assertRaisesRegex(ValueError, "missing/extra tasks"):
             compare(partial_left, partial_right)
         right.samples[0].metadata["corpus_split"] = "dev"

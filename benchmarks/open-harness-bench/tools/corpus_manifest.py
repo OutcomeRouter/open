@@ -12,19 +12,30 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 import sys
+import tempfile
 import tomllib
 from collections import Counter, defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
-from orbench.provenance import fingerprint, task_identity
+from orbench.provenance import _read_regular_file, fingerprint, task_identity
 from orbench.core import load_spec
 
 
 def group_identity(spec):
+    if spec.workdir.is_symlink():
+        raise ValueError(f"Fixture symlinks are not supported: {spec.workdir.name}")
     prompt = " ".join(spec.task.split()).encode()
     parts = [("task", prompt)]
+    # Check symlinks before reading any starter file.
+    for path in sorted(spec.workdir.rglob("*")):
+        rel = path.relative_to(spec.workdir)
+        if "__pycache__" in rel.parts:
+            continue
+        if path.is_symlink():
+            raise ValueError(f"Fixture symlinks are not supported: {rel.as_posix()}")
     # The solution skeleton includes signatures and requirements in docstrings.
     # Visible test files are deliberately excluded: new examples do not make a
     # duplicated specification an independent task.
@@ -32,7 +43,10 @@ def group_identity(spec):
         rel = path.relative_to(spec.workdir)
         if path.name.startswith("test_") or "__pycache__" in rel.parts:
             continue
-        normalized = ast.dump(ast.parse(path.read_text()), include_attributes=False)
+        if path.is_symlink():
+            raise ValueError(f"Fixture symlinks are not supported: {rel.as_posix()}")
+        raw, _ = _read_regular_file(path)
+        normalized = ast.dump(ast.parse(raw.decode("utf-8")), include_attributes=False)
         parts.append((rel.as_posix(), normalized.encode()))
     return fingerprint(parts)
 
@@ -42,6 +56,8 @@ def manifest(corpus: Path, seed: int = 0) -> dict:
     groups = defaultdict(list)
     fixtures = defaultdict(list)
     for path in sorted(corpus.glob("*/*/spec.toml")):
+        if path.is_symlink() or path.parent.is_symlink() or path.parent.parent.is_symlink():
+            raise ValueError(f"Fixture symlinks are not supported: {path}")
         spec = load_spec(str(path))
         task_id = path.parent.relative_to(corpus).as_posix()
         group = group_identity(spec)
@@ -80,11 +96,35 @@ def main(argv=None):
     report = manifest(args.corpus.resolve(), args.seed)
     if not report["task_count"]:
         parser.error("no task specs found")
-    text = json.dumps(report, indent=2, sort_keys=True) + "\n"
-    if args.check and args.check.read_text() != text:
-        parser.exit(1, "corpus manifest has drifted; regenerate and review split/fixtures\n")
+    text = json.dumps(report, indent=2, sort_keys=True, allow_nan=False) + "\n"
+    if args.check:
+        existing = _read_regular_file(args.check)[0].decode("utf-8")
+        if existing != text:
+            parser.exit(1, "corpus manifest has drifted; regenerate and review split/fixtures\n")
     if args.out:
-        args.out.write_text(text)
+        if args.out.is_symlink():
+            raise ValueError(f"refusing to write output via symlink: {args.out}")
+        args.out.parent.mkdir(parents=True, exist_ok=True)
+        tmp_fd, tmp_name = tempfile.mkstemp(prefix=".manifest-", suffix=".tmp", dir=args.out.parent)
+        try:
+            os.fchmod(tmp_fd, 0o644)
+            with os.fdopen(tmp_fd, "w", encoding="utf-8") as handle:
+                tmp_fd = -1
+                handle.write(text)
+                handle.flush()
+                os.fsync(handle.fileno())
+            if args.out.is_symlink():
+                raise ValueError(f"refusing to write output via symlink: {args.out}")
+            os.replace(tmp_name, args.out)
+            tmp_name = None
+        finally:
+            if tmp_fd >= 0:
+                os.close(tmp_fd)
+            if tmp_name is not None:
+                try:
+                    os.unlink(tmp_name)
+                except OSError:
+                    pass
     elif not args.check:
         print(text, end="")
     return 0

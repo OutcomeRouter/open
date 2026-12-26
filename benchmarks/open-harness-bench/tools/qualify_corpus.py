@@ -13,48 +13,100 @@ from __future__ import annotations
 import argparse
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
+import errno
 import hashlib
 import json
 import os
-import re
-try:
-    import resource
-except ImportError:
-    resource = None
 from pathlib import Path
+import re
 import shutil
+import signal
+import stat
 import subprocess
 import sys
 import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from orbench.core import load_spec, expand
-from orbench.provenance import task_identity
+from orbench.provenance import _read_regular_file, task_identity
 from tools.audit_corpus import synthetic_params, find_specs
 from tools.gen_tasks import make
+
+_MAX_ARROW_BYTES = 256 * 1024 * 1024
+_CHECK_FSIZE_BLOCKS = 4096  # 4 MiB in bash 1024-byte blocks
 
 
 def digest(data: bytes) -> str:
     return hashlib.sha256(data).hexdigest()
 
 
+def _reject_json_constant(token: str):
+    raise ValueError(f"non-standard JSON constant: {token}")
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        obj[key] = value
+    return obj
+
+
+def _strict_json_loads(data: bytes | str):
+    return json.loads(
+        data,
+        parse_constant=_reject_json_constant,
+        object_pairs_hook=_reject_duplicate_keys,
+    )
+
+
+def _read_regular_bytes(path: Path, max_bytes: int = _MAX_ARROW_BYTES) -> bytes:
+    if path.is_symlink():
+        raise ValueError(f"reference path cannot be a symlink: {path}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError(f"reference path cannot be a symlink: {path}") from exc
+        raise
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"reference path must be a regular file: {path}")
+        chunks = []
+        total = 0
+        while total <= max_bytes:
+            chunk = os.read(fd, min(65536, max_bytes + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(f"reference file exceeds {max_bytes} bytes: {path}")
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
 def reference_sources(paths):
-    """Read explicitly provided public Arrow files, keyed by upstream IDs."""
+    """Read explicitly provided public Arrow files once, keyed by upstream IDs."""
     import pyarrow as pa
     refs = {}
     sources = {}
     for collection, path in sorted(paths.items()):
         if path.is_symlink():
             raise ValueError(f"reference Arrow path cannot be a symlink: {path}")
-        with pa.memory_map(str(path)) as f:
-            rows = pa.ipc.open_stream(f).read_all().to_pylist()
+        raw = _read_regular_bytes(path)
+        rows = pa.ipc.open_stream(pa.py_buffer(raw)).read_all().to_pylist()
         sources[collection] = {
             "source": {"humaneval": "openai/openai_humaneval",
                        "mbpp": "google-research-datasets/mbpp/full/test",
                        "class_eval": "FudanSELab/ClassEval"}[collection],
             "license": {"humaneval": "MIT", "mbpp": "CC-BY-4.0", "class_eval": "MIT"}[collection],
             "cache_revision_hint": next((part for part in path.parts if re.fullmatch(r"[0-9a-f]{40}", part)), None),
-            "arrow_sha256": digest(path.read_bytes()), "rows": len(rows),
+            "arrow_sha256": digest(raw), "rows": len(rows),
         }
         for row in rows:
             source_id = str(row["task_id"])
@@ -72,6 +124,25 @@ def reference_sources(paths):
     return refs, sources
 
 
+def _kill_process_group(proc: subprocess.Popen) -> None:
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            break
+        if sig == signal.SIGTERM:
+            try:
+                proc.wait(timeout=0.5)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+    if proc.poll() is None:
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def run_checks(spec, code=None, timeout=30):
     """Isolate each check's working copy; record only status, never output."""
     results = []
@@ -85,32 +156,45 @@ def run_checks(spec, code=None, timeout=30):
             env = {"PATH": str(Path(sys.executable).parent) + os.pathsep + "/usr/bin:/bin",
                    "HOME": td, "TMPDIR": td, "PYTHONNOUSERSITE": "1", "PYTHONDONTWRITEBYTECODE": "1"}
             failure = None
-            def _limit_fsize():
-                if resource is not None:
-                    limit = 4 * 1024 * 1024
-                    resource.setrlimit(resource.RLIMIT_FSIZE, (limit, limit))
-
+            cmd = f"ulimit -f {_CHECK_FSIZE_BLOCKS}\n{expand(check.cmd, spec, str(dst))}"
             try:
                 # Capture only a bounded tail *for classification*. Never
                 # retain or serialize raw stderr/tracebacks or answer text.
                 with tempfile.TemporaryFile() as errors:
-                    proc = subprocess.run(["bash", "-c", expand(check.cmd, spec, str(dst))],
-                                      cwd=work, env=env, stdin=subprocess.DEVNULL,
-                                          stdout=subprocess.DEVNULL, stderr=errors,
-                                          preexec_fn=_limit_fsize if resource is not None else None,
-                                          timeout=min(timeout, check.timeout_s))
-                    status = "pass" if proc.returncode == 0 else "reject"
-                    if status == "reject":
-                        errors.seek(max(0, errors.tell() - 2048))
-                        tail = errors.read().decode("utf-8", "replace")
-                        known = ("AssertionError", "TypeError", "IndexError", "KeyError", "ValueError",
-                                 "NameError", "AttributeError", "SyntaxError", "IndentationError",
-                                 "ImportError", "ModuleNotFoundError", "NotImplementedError",
-                                 "ZeroDivisionError", "RecursionError", "OverflowError")
-                        matches = re.findall(r"^(" + "|".join(known) + r")(?::|$)", tail, re.M)
-                        failure = matches[-1] if matches else "nonzero-check-exit"
-            except subprocess.TimeoutExpired:
-                status, failure = "error", "timeout"
+                    proc = subprocess.Popen(
+                        ["bash", "-c", cmd],
+                        cwd=work,
+                        env=env,
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=errors,
+                        start_new_session=True,
+                    )
+                    try:
+                        proc.wait(timeout=min(timeout, check.timeout_s))
+                        status = "pass" if proc.returncode == 0 else "reject"
+                        if status == "reject":
+                            errors.seek(max(0, errors.tell() - 2048))
+                            tail = errors.read().decode("utf-8", "replace")
+                            known = ("AssertionError", "TypeError", "IndexError", "KeyError", "ValueError",
+                                     "NameError", "AttributeError", "SyntaxError", "IndentationError",
+                                     "ImportError", "ModuleNotFoundError", "NotImplementedError",
+                                     "ZeroDivisionError", "RecursionError", "OverflowError")
+                            matches = re.findall(r"^(" + "|".join(known) + r")(?::|$)", tail, re.M)
+                            failure = matches[-1] if matches else "nonzero-check-exit"
+                    except subprocess.TimeoutExpired:
+                        _kill_process_group(proc)
+                        status, failure = "error", "timeout"
+                    finally:
+                        try:
+                            os.killpg(proc.pid, signal.SIGKILL)
+                        except (ProcessLookupError, PermissionError):
+                            pass
+                        if proc.poll() is None:
+                            try:
+                                proc.wait(timeout=2)
+                            except subprocess.TimeoutExpired:
+                                pass
             except OSError:
                 status, failure = "error", "execution-error"
             results.append({"name": check.name, "withheld": check.withheld, "status": status,
@@ -118,15 +202,20 @@ def run_checks(spec, code=None, timeout=30):
     return results
 
 
-def qualify(path, refs, timeout=30, external=None):
+def qualify(path, refs, timeout=30, external=None, corpus=None):
     if path.is_symlink() or path.parent.is_symlink() or any(p.is_symlink() for p in path.parent.rglob("*")):
         raise ValueError("qualification task directory cannot contain symlinks")
     spec = load_spec(str(path))
     if not spec.workdir.is_relative_to(spec.path.parent):
         raise ValueError("qualification workdir must stay inside task folder")
     fixture = task_identity(spec)
-    taskid = path.parent.parent.name + "/" + path.parent.name
-    collection = path.parent.parent.name
+    if corpus is not None:
+        rel = path.parent.relative_to(corpus)
+        taskid = rel.as_posix()
+        collection = rel.parts[0] if rel.parts else path.parent.parent.name
+    else:
+        taskid = path.parent.parent.name + "/" + path.parent.name
+        collection = path.parent.parent.name
     source = path.read_text().splitlines()[0]
     source_id = source.removeprefix("# Imported from Inspect evals: ")
     params = synthetic_params(path)
@@ -176,7 +265,7 @@ def report(corpus, refs, sources, workers=4, timeout=30, external=None):
     if external and not set(external) <= task_ids:
         raise ValueError("external reference bundle contains unknown task IDs")
     with ThreadPoolExecutor(max_workers=workers) as pool:
-        rows = list(pool.map(lambda p: qualify(p, refs, timeout, external), specs))
+        rows = list(pool.map(lambda p: qualify(p, refs, timeout, external, corpus=corpus), specs))
     from tools.corpus_manifest import manifest
     frozen = manifest(corpus)
     statuses = {row["task_id"]: row["status"] for row in rows}
@@ -265,7 +354,8 @@ def main(argv=None):
             parser.error("external corpus, bundle and report must be outside the checkout")
         if paths:
             parser.error("do not mix local evaluator references and public dataset snapshots")
-        external = json.loads(args.reference_bundle.read_text())
+        raw_bundle, _ = _read_regular_file(args.reference_bundle)
+        external = _strict_json_loads(raw_bundle)
         if not isinstance(external, dict) or not all(
             isinstance(row, dict) and set(row) == {"fixture_sha256", "solution_py"}
             and isinstance(row["solution_py"], str) and isinstance(row["fixture_sha256"], str)
@@ -277,18 +367,36 @@ def main(argv=None):
         # Only the aggregate report is persisted for evaluator-owned inputs.
         result.pop("rows")
         result.pop("by_collection")
-    text = json.dumps(result, indent=2, sort_keys=True) + "\n"
+    text = json.dumps(result, indent=2, sort_keys=True, allow_nan=False) + "\n"
     if args.out.is_symlink():
         raise ValueError(f"refusing to write output via symlink: {args.out}")
-    nofollow = getattr(os, "O_NOFOLLOW", 0)
-    if external is not None:
-        fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow, 0o600)
-        with os.fdopen(fd, "w") as output:
+    args.out.parent.mkdir(parents=True, exist_ok=True)
+    mode = 0o600 if external is not None else 0o644
+    tmp_fd, tmp_name = tempfile.mkstemp(prefix=".qualify-", suffix=".tmp", dir=args.out.parent)
+    try:
+        os.fchmod(tmp_fd, mode)
+        with os.fdopen(tmp_fd, "w", encoding="utf-8") as output:
+            tmp_fd = -1
             output.write(text)
-    else:
-        fd = os.open(args.out, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | nofollow, 0o644)
-        with os.fdopen(fd, "w") as output:
-            output.write(text)
+            output.flush()
+            os.fsync(output.fileno())
+        if args.out.is_symlink():
+            raise ValueError(f"refusing to write output via symlink: {args.out}")
+        if external is not None:
+            os.link(tmp_name, args.out)
+            os.unlink(tmp_name)
+            tmp_name = None
+        else:
+            os.replace(tmp_name, args.out)
+            tmp_name = None
+    finally:
+        if tmp_fd >= 0:
+            os.close(tmp_fd)
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
 
     print(result["counts"])
     return int(bool(result["counts"].get("unqualified")) or

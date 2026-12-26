@@ -15,6 +15,8 @@ def attempts(log):
         raise ValueError("Each arm needs a completed log with scored samples.")
     records = {}
     for sample in log.samples:
+        if type(sample.epoch) is not int or sample.epoch < 1:
+            raise ValueError(f"Invalid epoch {sample.epoch!r} for {sample.id}")
         scores = list((sample.scores or {}).values())
         if sample.error or len(scores) != 1 or not scores[0].metadata:
             raise ValueError(f"Missing verdict for {sample.id}, epoch {sample.epoch}")
@@ -38,7 +40,11 @@ def attempts(log):
         if observed != plan[:len(checks)] or len(checks) > len(plan) or any(type(r.get("withheld")) is not bool for r in checks):
             raise ValueError(f"Check receipt does not match the ordered plan for {sample.id}")
         if verdict == "pass":
-            valid = len(checks) == len(plan) and all(r["passed"] for r in checks)
+            valid = (
+                meta.get("agent_status") != "timeout"
+                and len(checks) == len(plan)
+                and all(r["passed"] for r in checks)
+            )
         elif score.metadata.get("reason") == "agent_timeout":
             valid = not checks and meta.get("agent_status") == "timeout"
         else:
@@ -52,22 +58,34 @@ def attempts(log):
     # Inspect's success status alone is not proof all declared attempts are
     # present: identically truncated arms could otherwise compare cleanly.
     declared = getattr(log, "eval", None)
-    if declared is not None:
-        results = log.results
-        epochs = declared.config.epochs or 1
-        dataset = declared.dataset
-        ids = {str(value) for value in (dataset.sample_ids or [])}
-        expected = dataset.samples * epochs
-        if (not results or results.total_samples != expected
-                or results.completed_samples != expected
-                or len(records) != expected
-                or (results.logged_samples is not None and results.logged_samples != expected)):
-            raise ValueError("Missing or extra declared Inspect attempts")
-        observed_ids = {task for task, _ in records}
-        if len(observed_ids) != dataset.samples or (ids and ids != observed_ids):
-            raise ValueError("Declared Inspect task IDs differ from scored attempts")
-        if any((task, epoch) not in records for task in observed_ids for epoch in range(1, epochs + 1)):
-            raise ValueError("Missing or extra declared Inspect epochs")
+    results = getattr(log, "results", None)
+    if declared is None or results is None:
+        raise ValueError("Missing declared Inspect eval or results metadata")
+    config = getattr(declared, "config", None)
+    dataset = getattr(declared, "dataset", None)
+    if config is None or dataset is None:
+        raise ValueError("Incomplete declared Inspect eval metadata")
+    epochs = getattr(config, "epochs", None)
+    if type(epochs) is not int or epochs < 1:
+        raise ValueError(f"Invalid declared Inspect epochs: {epochs!r}")
+    declared_samples = getattr(dataset, "samples", None)
+    if type(declared_samples) is not int or declared_samples < 1:
+        raise ValueError(f"Invalid declared Inspect dataset samples: {declared_samples!r}")
+    ids = {str(value) for value in (dataset.sample_ids or [])}
+    expected = declared_samples * epochs
+    if (type(results.total_samples) is not int
+            or type(results.completed_samples) is not int
+            or (results.logged_samples is not None and type(results.logged_samples) is not int)
+            or results.total_samples != expected
+            or results.completed_samples != expected
+            or len(records) != expected
+            or (results.logged_samples is not None and results.logged_samples != expected)):
+        raise ValueError("Missing or extra declared Inspect attempts")
+    observed_ids = {task for task, _ in records}
+    if len(observed_ids) != declared_samples or (ids and ids != observed_ids):
+        raise ValueError("Declared Inspect task IDs differ from scored attempts")
+    if any((task, epoch) not in records for task in observed_ids for epoch in range(1, epochs + 1)):
+        raise ValueError("Missing or extra declared Inspect epochs")
     return records
 
 
@@ -111,17 +129,21 @@ def compare(left_log, right_log):
         for field in ("group_sha256", "corpus_split", "manifest_sha256", "expected_ids_sha256", "qualification_sha256"):
             if a.get(field) != b.get(field):
                 raise ValueError(f"Unmatched {field} for {key}")
-        if a.get("group_sha256") is not None:
-            if not all(a.get(f) for f in ("corpus_split", "manifest_sha256", "expected_ids_sha256")):
+        if ("group_sha256" in a
+                or any(a.get(f) is not None for f in ("corpus_split", "manifest_sha256", "expected_ids_sha256", "qualification_sha256"))):
+            group_sha = a.get("group_sha256")
+            if not isinstance(group_sha, str) or not group_sha.strip():
+                raise ValueError(f"Group metadata requires non-empty group_sha256 for {key}")
+            if not all(isinstance(a.get(f), str) and a.get(f).strip() for f in ("corpus_split", "manifest_sha256", "expected_ids_sha256")):
                 raise ValueError(f"Group metadata lacks frozen manifest or split for {key}")
             manifests.add(a["manifest_sha256"])
             expected_ids.add(a["expected_ids_sha256"])
             qualifications.add(a.get("qualification_sha256"))
-            if key[0] in groups and groups[key[0]] != (a["group_sha256"], a["corpus_split"]):
+            if key[0] in groups and groups[key[0]] != (group_sha, a["corpus_split"]):
                 raise ValueError(f"Group assignment changed across epochs for {key[0]}")
-            groups[key[0]] = (a["group_sha256"], a["corpus_split"])
+            groups[key[0]] = (group_sha, a["corpus_split"])
         for values, row in zip(arms, (a, b)):
-            values.add(json.dumps({k: row[k] for k in ("agent", "command_sha256", "worker_layers")}, sort_keys=True))
+            values.add(json.dumps({k: row[k] for k in ("agent", "command_sha256", "worker_layers")}, sort_keys=True, allow_nan=False))
         outcomes[(before, after)] += 1
         pairs_by_task.setdefault(key[0], []).append((before == "pass", after == "pass"))
         if before != after:
@@ -130,7 +152,7 @@ def compare(left_log, right_log):
         raise ValueError("Worker configuration changed within an arm.")
     fixtures = {}
     for (task, _), (_, meta) in [*left.items(), *right.items()]:
-        fixtures.setdefault(task, set()).add((meta["fixture_sha256"], json.dumps(meta["check_plan"], sort_keys=True)))
+        fixtures.setdefault(task, set()).add((meta["fixture_sha256"], json.dumps(meta["check_plan"], sort_keys=True, allow_nan=False)))
     for task, digests in fixtures.items():
         if len(digests) != 1:
             raise ValueError(f"Fixture changed across epochs for {task}")
@@ -138,7 +160,7 @@ def compare(left_log, right_log):
     if groups:
         if set(groups) != set(pairs_by_task) or len({v[1] for v in groups.values()}) != 1:
             raise ValueError("Mixed split or missing group assignments")
-        observed_ids = hashlib.sha256(json.dumps(sorted(pairs_by_task)).encode()).hexdigest()
+        observed_ids = hashlib.sha256(json.dumps(sorted(pairs_by_task), allow_nan=False).encode()).hexdigest()
         if len(manifests) != 1 or len(qualifications) != 1 or expected_ids != {observed_ids}:
             raise ValueError("Frozen manifest differs or split has missing/extra tasks")
         epoch_sets = {tuple(sorted(epoch for name, epoch in left if name == task))
@@ -174,6 +196,6 @@ if __name__ == "__main__":
     parser.add_argument("right")
     args = parser.parse_args()
     try:
-        print(json.dumps(compare(read_eval_log(args.left), read_eval_log(args.right)), indent=2))
+        print(json.dumps(compare(read_eval_log(args.left), read_eval_log(args.right)), indent=2, allow_nan=False))
     except ValueError as exc:
         parser.exit(2, f"{exc}\n")

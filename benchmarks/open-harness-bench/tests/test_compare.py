@@ -4,7 +4,7 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace as Row
 
-from tools.compare import compare
+from tools.compare import compare, task_weighted
 from orbench.provenance import task_identity
 from inspect_ai.scorer import CORRECT, INCORRECT
 
@@ -14,40 +14,55 @@ def receipt(verdict):
                metadata={"verdict": verdict, "checks": [{"name": "verify", "level": "tested", "withheld": True, "passed": verdict == "pass"}]})
 
 
+def _attach_declared(log):
+    task_ids = sorted({str(sample.id) for sample in log.samples})
+    epochs = max((sample.epoch for sample in log.samples), default=1)
+    total = len(log.samples)
+    log.eval = Row(config=Row(epochs=epochs), dataset=Row(samples=len(task_ids), sample_ids=task_ids))
+    log.results = Row(total_samples=total, completed_samples=total, logged_samples=None)
+    return log
+
+
 def arm(agent, verdict):
     metadata = dict(fixture_sha256="fixture", runner_sha256="runner", sandbox="local",
                     agent=agent, worker_layers={"coordination": agent}, command_sha256=agent,
                     inspect_version="1", tier="standard", timeout_minutes=1,
                     check_plan=[["verify", "tested", True]])
     score = receipt(verdict)
-    return Row(status="success", samples=[Row(id="example", epoch=1, error=None,
-               metadata=metadata, scores={"checks": score})])
+    return _attach_declared(Row(status="success", samples=[Row(id="example", epoch=1, error=None,
+                metadata=metadata, scores={"checks": score})]))
 
 
 def arm_samples(agent, rows):
     """Build one arm from (task, epoch, verdict) rows that share the arm's metadata."""
     base = arm(agent, "fail").samples[0].metadata
-    return Row(status="success", samples=[
+    return _attach_declared(Row(status="success", samples=[
         Row(id=task, epoch=epoch, error=None, metadata=dict(base),
             scores={"checks": receipt(verdict)})
-        for task, epoch, verdict in rows])
+        for task, epoch, verdict in rows]))
 
 
 class Comparison(unittest.TestCase):
     def test_equal_weight_per_task_ignores_repeat_counts(self):
-        left = arm_samples("solo", [("flaky", 1, "fail"), ("flaky", 2, "fail"), ("flaky", 3, "fail"),
-                                    ("steady", 1, "pass")])
-        right = arm_samples("pair", [("flaky", 1, "pass"), ("flaky", 2, "pass"), ("flaky", 3, "pass"),
-                                     ("steady", 1, "fail")])
-        report = compare(left, right)
-        self.assertEqual(report["right_only"] - report["left_only"], 2)
-        self.assertEqual(report["distinct_tasks"], 2)
-        weighted = report["task_weighted"]
+        weighted = task_weighted({
+            "flaky": [(False, True), (False, True), (False, True)],
+            "steady": [(True, False)],
+        })
         self.assertEqual(weighted["left_pass_rate"], 0.5)
         self.assertEqual(weighted["right_pass_rate"], 0.5)
         self.assertEqual(weighted["delta_right_minus_left"], 0)
         self.assertEqual(weighted["bootstrap"], {"seed": 0, "draws": 10000, "resampling_unit": "task"})
         self.assertEqual(weighted["delta_ci_95"], [-1, 1])
+
+        left = arm_samples("solo", [("flaky", 1, "fail"), ("flaky", 2, "fail"),
+                                    ("steady", 1, "pass"), ("steady", 2, "pass")])
+        right = arm_samples("pair", [("flaky", 1, "pass"), ("flaky", 2, "pass"),
+                                     ("steady", 1, "fail"), ("steady", 2, "fail")])
+        report = compare(left, right)
+        self.assertEqual(report["distinct_tasks"], 2)
+        self.assertEqual(report["task_weighted"]["left_pass_rate"], 0.5)
+        self.assertEqual(report["task_weighted"]["right_pass_rate"], 0.5)
+        self.assertEqual(report["task_weighted"]["delta_right_minus_left"], 0)
 
     def test_declared_inspect_counts_reject_identical_truncation(self):
         left = arm_samples("solo", [("example", 1, "fail"), ("example", 2, "pass")])
@@ -103,7 +118,7 @@ class Comparison(unittest.TestCase):
         self.assertIsNone(report["task_weighted"]["delta_ci_95"])
 
     def test_matching_is_deterministic(self):
-        rows = [("a", 1, "fail"), ("a", 2, "pass"), ("b", 1, "pass")]
+        rows = [("a", 1, "fail"), ("a", 2, "pass"), ("b", 1, "pass"), ("b", 2, "fail")]
         left = arm_samples("solo", rows)
         right = arm_samples("pair", [(task, epoch, "pass") for task, epoch, _ in rows])
         shuffled = arm_samples("pair", [(task, epoch, "pass") for task, epoch, _ in reversed(rows)])
@@ -138,7 +153,7 @@ class Comparison(unittest.TestCase):
                        scores={"checks": receipt("fail")})
 
         def log(*samples):
-            return Row(status="success", samples=list(samples))
+            return _attach_declared(Row(status="success", samples=list(samples)))
 
         changed = log(sample("example", 1, "v1"), sample("example", 2, "v2"))
         with self.assertRaisesRegex(ValueError, "changed across epochs for example"):

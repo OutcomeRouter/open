@@ -11,7 +11,6 @@ import argparse
 import errno
 import json
 import os
-import re
 import stat
 import subprocess
 import sys
@@ -25,9 +24,38 @@ DEFAULT = (
 MAX = 60_000
 
 
+def _split_workspace_relpath(path: str) -> list[str]:
+    if not isinstance(path, str) or not path or "\x00" in path:
+        raise ValueError("invalid artifact path")
+    if os.path.isabs(path) or path.startswith("/") or (os.altsep and path.startswith(os.altsep)):
+        raise ValueError(f"absolute artifact path is not allowed: {path}")
+    if path.endswith("/") or (os.altsep and path.endswith(os.altsep)):
+        raise ValueError(f"artifact path must name a regular file: {path}")
+    raw_parts = path.replace(os.altsep, "/").split("/") if os.altsep else path.split("/")
+    if any(part == ".." for part in raw_parts):
+        raise ValueError(f"parent traversal is not allowed in artifact path: {path}")
+    parts = [part for part in raw_parts if part not in ("", ".")]
+    if not parts:
+        raise ValueError(f"artifact path must name a regular file: {path}")
+    return parts
+
+
 def read_regular_text(path: str, max_bytes: int = MAX) -> str:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(path, flags)
+    parts = _split_workspace_relpath(path)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | nofollow
+    file_flags = os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0)
+    cur_fd = os.open(".", dir_flags)
+    fd = -1
+    try:
+        for seg in parts[:-1]:
+            next_fd = os.open(seg, dir_flags, dir_fd=cur_fd)
+            old_fd = cur_fd
+            cur_fd = next_fd
+            os.close(old_fd)
+        fd = os.open(parts[-1], file_flags, dir_fd=cur_fd)
+    finally:
+        os.close(cur_fd)
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
@@ -41,26 +69,37 @@ def read_regular_text(path: str, max_bytes: int = MAX) -> str:
                 break
             chunks.append(chunk)
             total += len(chunk)
-        return b"".join(chunks)[:max_bytes].decode("utf-8", errors="replace")
+        if total > max_bytes:
+            raise ValueError(f"artifact exceeds {max_bytes} bytes: {path}")
+        return b"".join(chunks).decode("utf-8", errors="replace")
     finally:
         os.close(fd)
 
 
+def _reject_json_constant(token: str):
+    raise ValueError(f"non-standard JSON constant: {token}")
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        obj[key] = value
+    return obj
+
+
 def parse_verdict(stdout: str) -> dict | None:
     stripped = stdout.strip()
-    if stripped.startswith("{") and stripped.endswith("}"):
-        try:
-            parsed = json.loads(stripped)
-            if isinstance(parsed, dict) and type(parsed.get("pass")) is bool:
-                return parsed
-        except json.JSONDecodeError:
-            pass
-    found = re.findall(r"\{[^{}]*\"pass\"[^{}]*\}", stdout)
-    if not found:
+    if not (stripped.startswith("{") and stripped.endswith("}")):
         return None
     try:
-        parsed = json.loads(found[-1])
-    except json.JSONDecodeError:
+        parsed = json.loads(
+            stripped,
+            object_pairs_hook=_reject_duplicate_keys,
+            parse_constant=_reject_json_constant,
+        )
+    except (json.JSONDecodeError, ValueError):
         return None
     if isinstance(parsed, dict) and type(parsed.get("pass")) is bool:
         return parsed
@@ -79,8 +118,8 @@ def main(argv=None) -> int:
         except FileNotFoundError:
             print(f"judge: missing file {f}")
             return 1
-        except OSError:
-            print(f"judge: refusing unreadable or non-regular file {f}")
+        except (OSError, ValueError):
+            print(f"judge: refusing unreadable, oversized, or non-regular file {f}")
             return 1
         parts.append(f"--- {f} ---\n{text}")
     prompt = (

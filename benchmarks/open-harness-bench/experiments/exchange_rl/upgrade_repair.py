@@ -8,11 +8,16 @@ from copy import deepcopy
 from difflib import unified_diff
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import subprocess
+import sys
 from tempfile import TemporaryDirectory
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from orbench.harness_layers import load_layer_manifest
 
 from model_skill_ablation import load_config, mlx_worker, run_episode
 from environment import score
@@ -149,8 +154,14 @@ def manifest_diff(before, after):
 
 def release_decision(metrics, gate, comparisons=None):
     minimum_rate, max_blocked = gate["minimum_verified_rate"], gate["max_blocked"]
-    if not 0 < minimum_rate <= 1 or max_blocked < 0:
-        raise ValueError("Release gate requires a positive completion floor and nonnegative block budget")
+    if (
+        type(minimum_rate) not in (int, float)
+        or not math.isfinite(minimum_rate)
+        or not 0 < minimum_rate <= 1
+        or type(max_blocked) is not int
+        or max_blocked < 0
+    ):
+        raise ValueError("Release gate requires a finite positive completion floor and nonnegative integer block budget")
     rollback = metrics["rollback"]
     checks = {}
     for name, stats in metrics.items():
@@ -223,14 +234,14 @@ def unresolved_receipt_retries(events):
     return retries
 
 
-def verify_panel(rows, cases, seeds, max_steps):
+def verify_panel(rows, cases, seeds, max_steps, *, expected_actor=None):
     unresolved = 0
     by_name = {case["name"]: case for case in cases}
     pairs = {(case, seed) for case in by_name for seed in seeds}
     if len(rows) != len(pairs) or {(row["case"], row["seed"]) for row in rows} != pairs:
         raise ValueError("Replay rows do not match the frozen panel")
     for row in rows:
-        events = verify_trace(row, by_name[row["case"]], max_steps)
+        events = verify_trace(row, by_name[row["case"]], max_steps, expected_actor=expected_actor)
         verdict = score(events)
         unresolved += unresolved_receipt_retries(events)
         commits = sum(event["kind"] == "commit" for event in events)
@@ -244,12 +255,18 @@ def verify_panel(rows, cases, seeds, max_steps):
 
 
 def rescore(report, gate):
+    if not isinstance(gate, dict):
+        raise ValueError("Release gate must be a mapping")
     spec = report["experiment"]
+    expected_budget = runtime_config(spec)["budget"]
+    if report.get("budget") != expected_budget:
+        raise ValueError("Replay report budget does not match experiment runtime config")
     held_out, steps = report["held_out"], report["budget"]["max_calls"]
-    retries = {name: verify_panel(rows, spec["held_out"], spec["held_out_seeds"], steps)
+    retries = {name: verify_panel(rows, spec["held_out"], spec["held_out_seeds"], steps, expected_actor="model")
                for name, rows in held_out.items()}
     if "scripted_control" in report:
-        verify_panel(report["scripted_control"], spec["held_out"], spec["held_out_seeds"], steps)
+        verify_panel(report["scripted_control"], spec["held_out"], spec["held_out_seeds"], steps,
+                     expected_actor="scripted")
     metrics = {name: summarize(rows) for name, rows in report["held_out"].items()}
     if "max_unresolved_receipt_retries" in gate:
         for name, count in retries.items():
@@ -409,6 +426,21 @@ def experiment(spec, worker_factory=mlx_worker, propose=claude, *, preflight_onl
     return rescore(report, spec["release_gate"])
 
 
+def _reject_json_constant(token):
+    raise ValueError(f"Non-standard JSON constant: {token}")
+
+
+def _check_finite(obj):
+    if isinstance(obj, float) and not math.isfinite(obj):
+        raise ValueError(f"Non-finite float value: {obj!r}")
+    if isinstance(obj, dict):
+        for v in obj.values():
+            _check_finite(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            _check_finite(v)
+
+
 def strict_json_loads(text):
     def _reject_duplicates(pairs):
         obj = {}
@@ -418,7 +450,13 @@ def strict_json_loads(text):
             obj[key] = value
         return obj
 
-    return json.loads(text, object_pairs_hook=_reject_duplicates)
+    parsed = json.loads(
+        text,
+        object_pairs_hook=_reject_duplicates,
+        parse_constant=_reject_json_constant,
+    )
+    _check_finite(parsed)
+    return parsed
 
 
 def verify_run_spec(report, config_path=None):
@@ -439,8 +477,11 @@ def verify_run_spec(report, config_path=None):
                 break
         if source is None:
             raise ValueError("run_spec_sha256 does not match any run spec config; pass --config")
-    if yaml.safe_load(source) != report.get("experiment"):
+    spec = load_layer_manifest(source)
+    if spec != report.get("experiment"):
         raise ValueError("Replay experiment spec does not match run_spec_sha256")
+    if report.get("budget") != runtime_config(spec)["budget"]:
+        raise ValueError("Replay report budget does not match experiment runtime config")
 
 
 def main():
@@ -456,9 +497,9 @@ def main():
     if args.reference_only:
         if args.replay or args.preflight:
             parser.error("--reference-only cannot be combined with --replay or --preflight")
-        spec = yaml.safe_load(config_path.read_bytes())
+        spec = load_layer_manifest(config_path.read_bytes())
         report = reference_only(spec)
-        args.out.write_text(json.dumps(report, indent=2) + "\n")
+        args.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
         for entry in report["cases"]:
             print(f"{entry['panel']} {entry['case']}: {entry['passes']}/{entry['episodes']} verified")
         if not report["feasible"]:
@@ -473,15 +514,15 @@ def main():
             report["superseded_relative_only_decision"] = report.pop("demo_decision")
             report.pop("meets_rollback_floor", None)
         gate = report["experiment"].get("release_gate")
-        if gate is None:  # Early pilots record the gate separately from the run spec.
-            gate = report["release_gate"]["thresholds"]
+        if not isinstance(gate, dict):
+            raise ValueError("Replay experiment run spec must pin release_gate")
         report = rescore(report, gate)
     else:
         source = config_path.read_bytes()
-        spec = yaml.safe_load(source)
+        spec = load_layer_manifest(source)
         report = experiment(spec, preflight_only=args.preflight)
         report["run_spec_sha256"] = sha256(source).hexdigest()
-    args.out.write_text(json.dumps(report, indent=2) + "\n")
+    args.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
     if "held_out" not in report:
         print(json.dumps(report["development_metrics"], indent=2))
         print(f"qualifies for search: {report['qualified']}")

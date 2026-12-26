@@ -18,6 +18,7 @@ the check. OR_VERIFIER_TOKEN, if set, is sent as a bearer token (never forwarded
 """
 import argparse
 import errno
+import http.client
 import ipaddress
 import json
 import os
@@ -32,6 +33,7 @@ MAX = 200_000
 MAX_RESPONSE = 1_000_000
 MAX_REDIRECTS = 5
 _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
+_NAT64_WELL_KNOWN_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
 
 
 def _origin(url: str) -> tuple[str, str, int]:
@@ -43,10 +45,20 @@ def _origin(url: str) -> tuple[str, str, int]:
 
 
 def _is_disallowed_ip(ip) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
-        ip = ip.ipv4_mapped
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None:
+            return _is_disallowed_ip(ip.ipv4_mapped)
+        if ip.sixtofour is not None and _is_disallowed_ip(ip.sixtofour):
+            return True
+        if ip.teredo is not None and any(_is_disallowed_ip(addr) for addr in ip.teredo):
+            return True
+        if ip in _NAT64_WELL_KNOWN_PREFIX:
+            embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+            if _is_disallowed_ip(embedded):
+                return True
     return (
-        ip.is_private
+        not ip.is_global
+        or ip.is_private
         or ip.is_loopback
         or ip.is_link_local
         or ip.is_multicast
@@ -55,7 +67,7 @@ def _is_disallowed_ip(ip) -> bool:
     )
 
 
-def validate_url(url: str, *, allow_localhost_http: bool = False) -> str:
+def validate_url(url: str, *, allow_localhost_http: bool = False) -> tuple[str, tuple[str, ...]]:
     parsed = urllib.parse.urlsplit(url)
     scheme = parsed.scheme.lower()
     host = (parsed.hostname or "").lower()
@@ -74,33 +86,137 @@ def validate_url(url: str, *, allow_localhost_http: bool = False) -> str:
         literal = None
     if literal is not None:
         if is_explicit_localhost and literal.is_loopback:
-            return url
+            return url, (str(literal),)
         if _is_disallowed_ip(literal):
             raise ValueError(f"disallowed verifier host IP: {host}")
-        return url
+        return url, (str(literal),)
     port = parsed.port or (443 if scheme == "https" else 80)
     infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     if not infos:
         raise ValueError(f"verifier host did not resolve: {host}")
+    resolved_ips: list[str] = []
     for _, _, _, _, sockaddr in infos:
-        ip = ipaddress.ip_address(sockaddr[0])
+        ip_str = sockaddr[0]
+        ip = ipaddress.ip_address(ip_str)
         if is_explicit_localhost and ip.is_loopback:
+            if ip_str not in resolved_ips:
+                resolved_ips.append(ip_str)
             continue
         if _is_disallowed_ip(ip):
             raise ValueError(f"verifier host resolves to disallowed IP: {host}")
-    return url
+        if ip_str not in resolved_ips:
+            resolved_ips.append(ip_str)
+    if not resolved_ips:
+        raise ValueError(f"verifier host did not resolve: {host}")
+    return url, tuple(resolved_ips)
+
+
+def _dial_pinned_ip(ip_str: str, port: int, timeout, source_address=None) -> socket.socket:
+    ip_obj = ipaddress.ip_address(ip_str)
+    af = socket.AF_INET6 if isinstance(ip_obj, ipaddress.IPv6Address) else socket.AF_INET
+    infos = socket.getaddrinfo(ip_str, port, af, socket.SOCK_STREAM, 0, socket.AI_NUMERICHOST)
+    last_err: OSError | None = None
+    for family, socktype, proto, _, sa in infos:
+        sock = None
+        try:
+            sock = socket.socket(family, socktype, proto)
+            if timeout is not socket._GLOBAL_DEFAULT_TIMEOUT:
+                sock.settimeout(timeout)
+            if source_address:
+                sock.bind(source_address)
+            sock.connect(sa)
+            return sock
+        except OSError as exc:
+            last_err = exc
+            if sock is not None:
+                sock.close()
+    if last_err is not None:
+        raise last_err
+    raise OSError(f"unable to connect to pinned IP {ip_str}")
+
+
+def _connect_pinned_ips(
+    pinned_ips: dict[tuple[str, str, int], tuple[str, ...]],
+    scheme: str,
+    host: str,
+    port: int,
+    timeout,
+    source_address=None,
+) -> socket.socket:
+    ips = pinned_ips.get((scheme, host.lower(), port))
+    if not ips:
+        raise ValueError(f"unvalidated verifier connection target: {scheme}://{host}:{port}")
+    last_err: OSError | None = None
+    for ip_str in ips:
+        try:
+            return _dial_pinned_ip(ip_str, port, timeout, source_address=source_address)
+        except OSError as exc:
+            last_err = exc
+    if last_err is not None:
+        raise last_err
+    raise OSError(f"unable to connect to pinned IPs for {host}")
+
+
+class _PinnedHTTPHandler(urllib.request.HTTPHandler):
+    def __init__(self, pinned_ips: dict[tuple[str, str, int], tuple[str, ...]], *, allow_localhost_http: bool):
+        super().__init__()
+        self._pinned_ips = pinned_ips
+        self._allow_localhost_http = allow_localhost_http
+
+    def http_open(self, req):
+        pinned = self._pinned_ips
+        allow = self._allow_localhost_http
+
+        class _PinnedHTTPConnection(http.client.HTTPConnection):
+            def connect(self):
+                if not allow:
+                    raise ValueError("plain HTTP is disallowed for verifier requests")
+                if self._tunnel_host:
+                    raise ValueError("HTTP CONNECT tunneling is disallowed for verifier requests")
+                self.sock = _connect_pinned_ips(
+                    pinned, "http", self.host, self.port, self.timeout, self.source_address
+                )
+
+        return self.do_open(_PinnedHTTPConnection, req)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def __init__(self, pinned_ips: dict[tuple[str, str, int], tuple[str, ...]], context=None):
+        super().__init__(context=context)
+        self._pinned_ips = pinned_ips
+
+    def https_open(self, req):
+        pinned = self._pinned_ips
+
+        class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+            def connect(self):
+                if self._tunnel_host:
+                    raise ValueError("HTTP CONNECT tunneling is disallowed for verifier requests")
+                self.sock = _connect_pinned_ips(
+                    pinned, "https", self.host, self.port, self.timeout, self.source_address
+                )
+                self.sock = self._context.wrap_socket(self.sock, server_hostname=self.host)
+
+        return self.do_open(_PinnedHTTPSConnection, req, context=self._context)
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     max_redirections = MAX_REDIRECTS
 
-    def __init__(self, *, allow_localhost_http: bool = False):
+    def __init__(
+        self,
+        *,
+        allow_localhost_http: bool = False,
+        pinned_ips: dict[tuple[str, str, int], tuple[str, ...]] | None = None,
+    ):
         super().__init__()
         self._allow_localhost_http = allow_localhost_http
+        self._pinned_ips = pinned_ips if pinned_ips is not None else {}
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         resolved = urllib.parse.urljoin(req.full_url, newurl)
-        validate_url(resolved, allow_localhost_http=self._allow_localhost_http)
+        _, ips = validate_url(resolved, allow_localhost_http=self._allow_localhost_http)
+        self._pinned_ips[_origin(resolved)] = ips
         new_req = super().redirect_request(req, fp, code, msg, headers, resolved)
         if new_req is None:
             return None
@@ -112,12 +228,17 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         return new_req
 
 
-def _build_opener(*, allow_localhost_http: bool = False) -> urllib.request.OpenerDirector:
+def _build_opener(
+    *,
+    allow_localhost_http: bool = False,
+    pinned_ips: dict[tuple[str, str, int], tuple[str, ...]] | None = None,
+) -> urllib.request.OpenerDirector:
+    pins = pinned_ips if pinned_ips is not None else {}
     opener = urllib.request.OpenerDirector()
     for handler in (
-        urllib.request.HTTPHandler(),
-        urllib.request.HTTPSHandler(),
-        _SafeRedirectHandler(allow_localhost_http=allow_localhost_http),
+        _PinnedHTTPHandler(pins, allow_localhost_http=allow_localhost_http),
+        _PinnedHTTPSHandler(pins),
+        _SafeRedirectHandler(allow_localhost_http=allow_localhost_http, pinned_ips=pins),
         urllib.request.HTTPDefaultErrorHandler(),
         urllib.request.HTTPErrorProcessor(),
     ):
@@ -132,9 +253,59 @@ def _read_bounded_response(resp, limit: int = MAX_RESPONSE) -> bytes:
     return data
 
 
+def _reject_json_constant(token: str):
+    raise ValueError(f"non-standard JSON constant: {token}")
+
+
+def _reject_duplicate_keys(pairs: list[tuple[str, object]]) -> dict:
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key: {key!r}")
+        obj[key] = value
+    return obj
+
+
+def _strict_json_loads(data: bytes | str):
+    return json.loads(
+        data,
+        parse_constant=_reject_json_constant,
+        object_pairs_hook=_reject_duplicate_keys,
+    )
+
+
+def _split_workspace_relpath(path: str) -> list[str]:
+    if not isinstance(path, str) or not path or "\x00" in path:
+        raise ValueError("invalid artifact path")
+    if os.path.isabs(path) or path.startswith("/") or (os.altsep and path.startswith(os.altsep)):
+        raise ValueError(f"absolute artifact path is not allowed: {path}")
+    if path.endswith("/") or (os.altsep and path.endswith(os.altsep)):
+        raise ValueError(f"artifact path must name a regular file: {path}")
+    raw_parts = path.replace(os.altsep, "/").split("/") if os.altsep else path.split("/")
+    if any(part == ".." for part in raw_parts):
+        raise ValueError(f"parent traversal is not allowed in artifact path: {path}")
+    parts = [part for part in raw_parts if part not in ("", ".")]
+    if not parts:
+        raise ValueError(f"artifact path must name a regular file: {path}")
+    return parts
+
+
 def read_regular_text(path: str, max_bytes: int = MAX) -> str:
-    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(path, flags)
+    parts = _split_workspace_relpath(path)
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | nofollow
+    file_flags = os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0)
+    cur_fd = os.open(".", dir_flags)
+    fd = -1
+    try:
+        for seg in parts[:-1]:
+            next_fd = os.open(seg, dir_flags, dir_fd=cur_fd)
+            old_fd = cur_fd
+            cur_fd = next_fd
+            os.close(old_fd)
+        fd = os.open(parts[-1], file_flags, dir_fd=cur_fd)
+    finally:
+        os.close(cur_fd)
     try:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
@@ -148,20 +319,24 @@ def read_regular_text(path: str, max_bytes: int = MAX) -> str:
                 break
             chunks.append(chunk)
             total += len(chunk)
-        return b"".join(chunks)[:max_bytes].decode("utf-8", errors="replace")
+        if total > max_bytes:
+            raise ValueError(f"artifact exceeds {max_bytes} bytes: {path}")
+        return b"".join(chunks).decode("utf-8", errors="replace")
     finally:
         os.close(fd)
 
 
 def post(url: str, body: dict, extra: dict | None = None, *, allow_localhost_http: bool = False) -> dict:
-    validate_url(url, allow_localhost_http=allow_localhost_http)
+    _, ips = validate_url(url, allow_localhost_http=allow_localhost_http)
     h = {"Content-Type": "application/json", **(extra or {})}
     if os.environ.get("OR_VERIFIER_TOKEN"):
         h["Authorization"] = f"Bearer {os.environ['OR_VERIFIER_TOKEN']}"
-    req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=h, method="POST")
-    opener = _build_opener(allow_localhost_http=allow_localhost_http)
+    req = urllib.request.Request(
+        url, data=json.dumps(body, allow_nan=False).encode(), headers=h, method="POST"
+    )
+    opener = _build_opener(allow_localhost_http=allow_localhost_http, pinned_ips={_origin(url): ips})
     with opener.open(req, timeout=600) as r:
-        return json.loads(_read_bounded_response(r))
+        return _strict_json_loads(_read_bounded_response(r))
 
 
 def _is_verdict(obj) -> bool:
@@ -173,8 +348,8 @@ def _parse_exact_json_verdict(text: str) -> dict | None:
     if not (stripped.startswith("{") and stripped.endswith("}")):
         return None
     try:
-        parsed = json.loads(stripped)
-    except json.JSONDecodeError:
+        parsed = _strict_json_loads(stripped)
+    except (json.JSONDecodeError, ValueError):
         return None
     return parsed if _is_verdict(parsed) else None
 
@@ -207,15 +382,44 @@ def verdict_in(obj) -> dict | None:
     return _find_verdict(obj, allow_text=False) or _find_verdict(obj, allow_text=True)
 
 
+def validate_a2a_reply(reply) -> dict:
+    """Validate an A2A JSON-RPC 2.0 reply envelope and return its result object."""
+    if not isinstance(reply, dict):
+        raise ValueError("invalid A2A reply")
+    if reply.get("jsonrpc") != "2.0":
+        raise ValueError("invalid A2A JSON-RPC version")
+    if type(reply.get("id")) is not int or reply.get("id") != 1:
+        raise ValueError("mismatched A2A JSON-RPC id")
+    if "error" in reply:
+        err = reply["error"] if isinstance(reply["error"], dict) else {}
+        raise ValueError(f"A2A error {err.get('code')}: {err.get('message')}")
+    result = reply.get("result")
+    if not isinstance(result, dict):
+        raise ValueError("A2A reply missing result object")
+    if "task" in result:
+        task = result["task"]
+        if not isinstance(task, dict):
+            raise ValueError("A2A task must be a JSON object")
+        status = task.get("status")
+        if not isinstance(status, dict) or status.get("state") != "completed":
+            raise ValueError("A2A task is not completed")
+    elif "status" in result or "artifacts" in result:
+        status = result.get("status")
+        if not isinstance(status, dict) or status.get("state") != "completed":
+            raise ValueError("A2A task is not completed")
+    return result
+
+
 def a2a_endpoint(target: str, *, allow_localhost_http: bool = False) -> str:
     if target.startswith("a2a:"):
         endpoint = target[4:]
-        return validate_url(endpoint, allow_localhost_http=allow_localhost_http)
-    validate_url(target, allow_localhost_http=allow_localhost_http)
-    opener = _build_opener(allow_localhost_http=allow_localhost_http)
+        validate_url(endpoint, allow_localhost_http=allow_localhost_http)
+        return endpoint
+    _, ips = validate_url(target, allow_localhost_http=allow_localhost_http)
+    opener = _build_opener(allow_localhost_http=allow_localhost_http, pinned_ips={_origin(target): ips})
     with opener.open(urllib.request.Request(target, method="GET"), timeout=60) as r:
         card_url = r.geturl()
-        card = json.loads(_read_bounded_response(r))
+        card = _strict_json_loads(_read_bounded_response(r))
     if not isinstance(card, dict):
         raise ValueError("agent card must be a JSON object")
     rpc_url = None
@@ -249,8 +453,8 @@ def main(argv=None) -> int:
         except FileNotFoundError:
             print(f"verifier: missing file {f}")
             return 1
-        except OSError:
-            print(f"verifier: refusing unreadable or non-regular file {f}")
+        except (OSError, ValueError):
+            print(f"verifier: refusing unreadable, oversized, or non-regular file {f}")
             return 1
     payload = {"check": a.check, "files": files}
     use_a2a = a.target.startswith("a2a:") or a.target.rstrip("/").endswith((".well-known/agent-card.json",
@@ -267,14 +471,8 @@ def main(argv=None) -> int:
                 {"A2A-Version": "1.0"},
                 allow_localhost_http=allow_localhost_http,
             )
-            if not isinstance(reply, dict):
-                print("verifier: invalid A2A reply")
-                return 2
-            if "error" in reply:
-                err = reply["error"] if isinstance(reply["error"], dict) else {}
-                print(f"verifier: A2A error {err.get('code')}: {err.get('message')}")
-                return 2
-            v = verdict_in(reply.get("result"))
+            result = validate_a2a_reply(reply)
+            v = verdict_in(result)
         else:
             v = verdict_in(post(a.target, payload, allow_localhost_http=allow_localhost_http))
     except Exception as e:
