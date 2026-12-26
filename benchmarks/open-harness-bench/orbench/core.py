@@ -114,6 +114,7 @@ class Agent:
     data_consent: bool = False  # this agent (or person) allows its graded work records to train models
     layers: dict[str, str] = field(default_factory=dict)  # declared experiment labels
     members: list = field(default_factory=list)  # a team: [{name, kind: "agent"|"person", share}], one record together
+    env: dict[str, str] = field(default_factory=dict)  # explicit env vars forwarded into the agent sandbox
 
 
 def _require_int(val, name: str) -> int:
@@ -242,6 +243,8 @@ def load_agents() -> list[Agent]:
     for a in agents:
         if not isinstance(a.layers, dict) or not all(isinstance(v, str) for v in a.layers.values()):
             sys.exit(f"agent {a.name!r}: layers must map names to strings")
+        if not isinstance(a.env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in a.env.items()):
+            sys.exit(f"agent {a.name!r}: env must map variable names to strings")
         if type(a.data_consent) is not bool:
             sys.exit(f"agent {a.name!r}: data_consent must be a boolean")
         timeout_minutes = _require_number(a.timeout_minutes, f"agent {a.name!r}: timeout_minutes")

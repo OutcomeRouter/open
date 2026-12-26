@@ -24,7 +24,9 @@ import json
 import os
 import socket
 import stat
+import string
 import sys
+import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
@@ -36,15 +38,33 @@ _LOOPBACK_HOSTS = frozenset({"localhost", "127.0.0.1", "::1"})
 _NAT64_WELL_KNOWN_PREFIX = ipaddress.IPv6Network("64:ff9b::/96")
 
 
+def _parse_port(parsed: urllib.parse.SplitResult, scheme: str) -> int:
+    try:
+        port = parsed.port
+    except ValueError as exc:
+        raise ValueError("invalid verifier URL port") from exc
+    if port is not None:
+        if not (1 <= port <= 65535):
+            raise ValueError(f"disallowed verifier URL port: {port}")
+        return port
+    if scheme == "https":
+        return 443
+    if scheme == "http":
+        return 80
+    raise ValueError(f"disallowed verifier URL scheme: {scheme or '<empty>'}")
+
+
 def _origin(url: str) -> tuple[str, str, int]:
     parsed = urllib.parse.urlsplit(url)
     scheme = parsed.scheme.lower()
     host = (parsed.hostname or "").lower()
-    port = parsed.port or (443 if scheme == "https" else 80 if scheme == "http" else 0)
+    port = _parse_port(parsed, scheme)
     return scheme, host, port
 
 
 def _is_disallowed_ip(ip) -> bool:
+    if getattr(ip, "scope_id", None) is not None:
+        return True
     if isinstance(ip, ipaddress.IPv6Address):
         if ip.ipv4_mapped is not None:
             return _is_disallowed_ip(ip.ipv4_mapped)
@@ -61,6 +81,7 @@ def _is_disallowed_ip(ip) -> bool:
         or ip.is_private
         or ip.is_loopback
         or ip.is_link_local
+        or getattr(ip, "is_site_local", False)
         or ip.is_multicast
         or ip.is_reserved
         or ip.is_unspecified
@@ -73,6 +94,9 @@ def validate_url(url: str, *, allow_localhost_http: bool = False) -> tuple[str, 
     host = (parsed.hostname or "").lower()
     if not host or parsed.username is not None or parsed.password is not None:
         raise ValueError("invalid verifier URL")
+    if "%" in host or "%" in (parsed.netloc or ""):
+        raise ValueError("disallowed zone identifier or percent-encoding in verifier host")
+    port = _parse_port(parsed, scheme)
     is_explicit_localhost = allow_localhost_http and host in _LOOPBACK_HOSTS
     if scheme == "https":
         pass
@@ -85,19 +109,34 @@ def validate_url(url: str, *, allow_localhost_http: bool = False) -> tuple[str, 
     except ValueError:
         literal = None
     if literal is not None:
+        if getattr(literal, "scope_id", None) is not None:
+            raise ValueError(f"disallowed scoped verifier host IP: {host}")
+        if scheme == "http":
+            if not (is_explicit_localhost and literal.is_loopback):
+                raise ValueError(f"plain HTTP verifier requires loopback IP: {host}")
+            return url, (str(literal),)
         if is_explicit_localhost and literal.is_loopback:
             return url, (str(literal),)
         if _is_disallowed_ip(literal):
             raise ValueError(f"disallowed verifier host IP: {host}")
         return url, (str(literal),)
-    port = parsed.port or (443 if scheme == "https" else 80)
     infos = socket.getaddrinfo(host, port, type=socket.SOCK_STREAM)
     if not infos:
         raise ValueError(f"verifier host did not resolve: {host}")
     resolved_ips: list[str] = []
     for _, _, _, _, sockaddr in infos:
         ip_str = sockaddr[0]
+        if "%" in ip_str:
+            raise ValueError(f"verifier host resolves to scoped IP: {host}")
         ip = ipaddress.ip_address(ip_str)
+        if getattr(ip, "scope_id", None) is not None:
+            raise ValueError(f"verifier host resolves to scoped IP: {host}")
+        if scheme == "http":
+            if not (is_explicit_localhost and ip.is_loopback):
+                raise ValueError(f"plain HTTP verifier host resolves to non-loopback IP: {host}")
+            if ip_str not in resolved_ips:
+                resolved_ips.append(ip_str)
+            continue
         if is_explicit_localhost and ip.is_loopback:
             if ip_str not in resolved_ips:
                 resolved_ips.append(ip_str)
@@ -200,6 +239,20 @@ class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
         return self.do_open(_PinnedHTTPSConnection, req, context=self._context)
 
 
+class _RejectRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Forbid HTTP redirects on POST requests without reading unbounded 3xx bodies."""
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        if fp is not None:
+            try:
+                fp.close()
+            except Exception:
+                pass
+        raise ValueError(f"redirects are disallowed for verifier POST requests (HTTP {code})")
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
+
+
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
     max_redirections = MAX_REDIRECTS
 
@@ -208,19 +261,69 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         *,
         allow_localhost_http: bool = False,
         pinned_ips: dict[tuple[str, str, int], tuple[str, ...]] | None = None,
+        initial_origin: tuple[str, str, int] | None = None,
     ):
         super().__init__()
         self._allow_localhost_http = allow_localhost_http
         self._pinned_ips = pinned_ips if pinned_ips is not None else {}
+        self._initial_origin = initial_origin
+
+    def http_error_302(self, req, fp, code, msg, headers):
+        if "location" in headers:
+            newurl = headers["location"]
+        elif "uri" in headers:
+            newurl = headers["uri"]
+        else:
+            return
+        try:
+            urlparts = urllib.parse.urlparse(newurl)
+            if urlparts.scheme.lower() not in ("http", "https", ""):
+                raise ValueError(f"disallowed redirect URL scheme: {urlparts.scheme or '<empty>'}")
+            if not urlparts.path and urlparts.netloc:
+                urlparts = list(urlparts)
+                urlparts[2] = "/"
+            newurl = urllib.parse.urlunparse(urlparts)
+            newurl = urllib.parse.quote(newurl, encoding="iso-8859-1", safe=string.punctuation)
+            newurl = urllib.parse.urljoin(req.full_url, newurl)
+            new = self.redirect_request(req, fp, code, msg, headers, newurl)
+            if new is None:
+                return
+            if hasattr(req, "redirect_dict"):
+                visited = new.redirect_dict = req.redirect_dict
+                if visited.get(newurl, 0) >= self.max_repeats or len(visited) >= self.max_redirections:
+                    raise urllib.error.HTTPError(req.full_url, code, self.inf_msg + msg, headers, fp)
+            else:
+                visited = new.redirect_dict = req.redirect_dict = {}
+            visited[newurl] = visited.get(newurl, 0) + 1
+        except Exception:
+            if fp is not None:
+                try:
+                    fp.close()
+                except Exception:
+                    pass
+            raise
+        # Never call unbounded fp.read() on a 3xx body before following redirect.
+        if fp is not None:
+            fp.close()
+        return self.parent.open(new, timeout=getattr(req, "timeout", socket._GLOBAL_DEFAULT_TIMEOUT))
+
+    http_error_301 = http_error_303 = http_error_307 = http_error_308 = http_error_302
 
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         resolved = urllib.parse.urljoin(req.full_url, newurl)
-        _, ips = validate_url(resolved, allow_localhost_http=self._allow_localhost_http)
-        self._pinned_ips[_origin(resolved)] = ips
+        target_origin = _origin(resolved)
+        orig_origin = self._initial_origin or _origin(req.full_url)
+        allow_localhost_for_redirect = (
+            self._allow_localhost_http
+            and target_origin == orig_origin
+            and orig_origin[1] in _LOOPBACK_HOSTS
+        )
+        _, ips = validate_url(resolved, allow_localhost_http=allow_localhost_for_redirect)
+        self._pinned_ips[target_origin] = ips
         new_req = super().redirect_request(req, fp, code, msg, headers, resolved)
         if new_req is None:
             return None
-        if _origin(resolved) != _origin(req.full_url):
+        if target_origin != _origin(req.full_url):
             for hdr_map in (new_req.headers, new_req.unredirected_hdrs):
                 for key in list(hdr_map):
                     if key.lower() in {"authorization", "cookie"}:
@@ -232,13 +335,24 @@ def _build_opener(
     *,
     allow_localhost_http: bool = False,
     pinned_ips: dict[tuple[str, str, int], tuple[str, ...]] | None = None,
+    allow_redirects: bool = False,
+    initial_origin: tuple[str, str, int] | None = None,
 ) -> urllib.request.OpenerDirector:
     pins = pinned_ips if pinned_ips is not None else {}
+    redirect_handler = (
+        _SafeRedirectHandler(
+            allow_localhost_http=allow_localhost_http,
+            pinned_ips=pins,
+            initial_origin=initial_origin,
+        )
+        if allow_redirects
+        else _RejectRedirectHandler()
+    )
     opener = urllib.request.OpenerDirector()
     for handler in (
         _PinnedHTTPHandler(pins, allow_localhost_http=allow_localhost_http),
         _PinnedHTTPSHandler(pins),
-        _SafeRedirectHandler(allow_localhost_http=allow_localhost_http, pinned_ips=pins),
+        redirect_handler,
         urllib.request.HTTPDefaultErrorHandler(),
         urllib.request.HTTPErrorProcessor(),
     ):
@@ -310,6 +424,8 @@ def read_regular_text(path: str, max_bytes: int = MAX) -> str:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise OSError(errno.EINVAL, "not a regular file", path)
+        if st.st_nlink != 1:
+            raise ValueError(f"refusing hardlinked artifact: {path}")
         chunks = []
         total = 0
         limit = max_bytes + 1
@@ -334,7 +450,11 @@ def post(url: str, body: dict, extra: dict | None = None, *, allow_localhost_htt
     req = urllib.request.Request(
         url, data=json.dumps(body, allow_nan=False).encode(), headers=h, method="POST"
     )
-    opener = _build_opener(allow_localhost_http=allow_localhost_http, pinned_ips={_origin(url): ips})
+    opener = _build_opener(
+        allow_localhost_http=allow_localhost_http,
+        pinned_ips={_origin(url): ips},
+        allow_redirects=False,
+    )
     with opener.open(req, timeout=600) as r:
         return _strict_json_loads(_read_bounded_response(r))
 
@@ -416,7 +536,13 @@ def a2a_endpoint(target: str, *, allow_localhost_http: bool = False) -> str:
         validate_url(endpoint, allow_localhost_http=allow_localhost_http)
         return endpoint
     _, ips = validate_url(target, allow_localhost_http=allow_localhost_http)
-    opener = _build_opener(allow_localhost_http=allow_localhost_http, pinned_ips={_origin(target): ips})
+    initial_origin = _origin(target)
+    opener = _build_opener(
+        allow_localhost_http=allow_localhost_http,
+        pinned_ips={initial_origin: ips},
+        allow_redirects=True,
+        initial_origin=initial_origin,
+    )
     with opener.open(urllib.request.Request(target, method="GET"), timeout=60) as r:
         card_url = r.geturl()
         card = _strict_json_loads(_read_bounded_response(r))

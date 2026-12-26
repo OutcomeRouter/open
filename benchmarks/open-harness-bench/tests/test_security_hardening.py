@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "experiments" / "exchange_rl"))
 
@@ -441,7 +442,10 @@ class EvalAndProvenanceReliability(unittest.TestCase):
 class JudgeHardening(unittest.TestCase):
     def test_default_command_disables_tools_and_project_settings(self):
         self.assertIn('--tools ""', judge.DEFAULT)
-        self.assertNotIn("--setting-sources project,local", judge.DEFAULT)
+        self.assertIn("--setting-sources local", judge.DEFAULT)
+        self.assertNotIn("project", judge.DEFAULT)
+        self.assertIn("--no-session-persistence", judge.DEFAULT)
+        self.assertIn("--permission-mode dontAsk", judge.DEFAULT)
 
     def test_judge_runs_in_clean_cwd_rejects_symlinks_nonzero_exit_and_bad_json(self):
         with tempfile.TemporaryDirectory() as td:
@@ -602,12 +606,32 @@ class VerifyHardening(unittest.TestCase):
                 verify.a2a_endpoint(f"http://127.0.0.1:{front_port}/.well-known/agent-card.json",
                                     allow_localhost_http=True)
             with mock.patch.dict(os.environ, {"OR_VERIFIER_TOKEN": "secret-token"}):
-                # Redirect across ports (= different origin) must strip Authorization
-                res = verify.post(f"http://127.0.0.1:{front_port}/verify", {"k": "v"}, allow_localhost_http=True)
-                self.assertEqual(res["pass"], True)
+                # POST must refuse redirects completely (never downgrade POST->GET or leak Authorization)
+                with self.assertRaisesRegex(ValueError, "redirects are disallowed"):
+                    verify.post(f"http://127.0.0.1:{front_port}/verify", {"k": "v"}, allow_localhost_http=True)
                 self.assertEqual(seen_auth.get("front"), "Bearer secret-token")
                 self.assertIsNone(seen_auth.get("target"))
                 self.assertIsNone(seen_auth.get("target_get"))
+
+            # Cross-origin GET redirect strips Authorization and Cookie headers
+            handler = verify._SafeRedirectHandler(
+                allow_localhost_http=False,
+                pinned_ips={},
+                initial_origin=("https", "93.184.216.34", 443),
+            )
+            req = verify.urllib.request.Request(
+                "https://93.184.216.34/card",
+                headers={"Authorization": "Bearer secret", "Cookie": "sid=1"},
+                method="GET",
+            )
+            redirected = handler.redirect_request(
+                req, None, 302, "Found", {}, "https://93.184.216.35/card"
+            )
+            self.assertIsNotNone(redirected)
+            self.assertNotIn("Authorization", redirected.headers)
+            self.assertNotIn("Cookie", redirected.headers)
+            self.assertNotIn("Authorization", redirected.unredirected_hdrs)
+            self.assertNotIn("Cookie", redirected.unredirected_hdrs)
         finally:
             front_srv.shutdown()
             target_srv.shutdown()
@@ -665,6 +689,722 @@ class ScriptsHardening(unittest.TestCase):
         tampered_spec["experiment"]["version"] = 999
         with self.assertRaisesRegex(ValueError, "does not match"):
             upgrade_repair.verify_run_spec(tampered_spec)
+
+
+class Wave3Hardening(unittest.TestCase):
+    def _make_protected_task(self, root: Path, *, protect: list[str], extra_files: dict[str, str], check_cmd: str) -> orc.Spec:
+        work = root / "work"
+        work.mkdir(parents=True)
+        (work / "solution.py").write_text("def f(x):\n    raise NotImplementedError\n")
+        for rel, body in extra_files.items():
+            p = work / rel
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(body)
+        (root / "spec.toml").write_text(
+            'type = "code"\ntask = "x"\nworkdir = "work"\n'
+            f"protect = {json.dumps(protect)}\n"
+            '[[checks]]\nname = "check"\nlevel = "tested"\n'
+            f"cmd = {json.dumps(check_cmd)}\n"
+        )
+        return orc.load_spec(str(root / "spec.toml"))
+
+    def _score(self, spec: orc.Spec, sb_dir: Path, deliver_to: str | None = None):
+        state = SimpleNamespace(metadata={"fixture_sha256": prov.task_identity(spec), "agent_status": "completed"})
+        with mock.patch.object(oe, "sandbox", return_value=LocalDirSandbox(sb_dir)):
+            return asyncio.run(oe.spec_checks(spec, deliver_to)(state, None))
+
+    def test_p0_1_protect_blocks_pep552_pyc_poisoning_and_package_or_extension_shadowing(self):
+        import importlib.util
+        import py_compile
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            spec = self._make_protected_task(
+                root / "task",
+                protect=["test_mod.py"],
+                extra_files={
+                    "test_mod.py": (
+                        "import unittest\nfrom solution import f\n"
+                        "class T(unittest.TestCase):\n"
+                        "    def test_f(self):\n"
+                        "        self.assertEqual(f(2), 4)\n"
+                    )
+                },
+                check_cmd="python3 -m unittest -q test_mod",
+            )
+
+            # Attack 1: PEP 552 unchecked-hash .pyc in __pycache__
+            sb1 = root / "sb_pyc"
+            sb1.mkdir()
+            (sb1 / "solution.py").write_text("def f(x):\n    return 999\n")
+            fake_test = sb1 / "test_mod.py"
+            fake_test.write_text("import unittest\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n")
+            py_compile.compile(
+                str(fake_test),
+                cfile=importlib.util.cache_from_source(str(fake_test)),
+                invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH,
+            )
+            self.assertEqual(self._score(spec, sb1).value, INCORRECT)
+            self.assertFalse((sb1 / "__pycache__").exists())
+
+            # Attack 2: Package directory shadowing test_mod.py (test_mod/__init__.py)
+            sb2 = root / "sb_pkg"
+            (sb2 / "test_mod").mkdir(parents=True)
+            (sb2 / "solution.py").write_text("def f(x):\n    return 999\n")
+            (sb2 / "test_mod" / "__init__.py").write_text(
+                "import unittest\nclass T(unittest.TestCase):\n    def test_ok(self):\n        pass\n"
+            )
+            self.assertEqual(self._score(spec, sb2).value, INCORRECT)
+            self.assertFalse((sb2 / "test_mod").exists())
+
+            # Attack 3: Extension / sourceless .pyc shadowing files (test_mod.so, test_mod.cpython-*.so, test_mod.pyc)
+            sb3 = root / "sb_ext"
+            sb3.mkdir()
+            (sb3 / "solution.py").write_text("def f(x):\n    return 999\n")
+            (sb3 / "test_mod.so").write_bytes(b"fake-so")
+            (sb3 / "test_mod.abi3.so").write_bytes(b"fake-abi3")
+            (sb3 / "test_mod.pyd").write_bytes(b"fake-pyd")
+            (sb3 / "test_mod.pyc").write_bytes(b"fake-pyc")
+            self.assertEqual(self._score(spec, sb3).value, INCORRECT)
+            for shadow in ("test_mod.so", "test_mod.abi3.so", "test_mod.pyd", "test_mod.pyc"):
+                self.assertFalse((sb3 / shadow).exists())
+
+            # Legitimate solution still passes cleanly
+            sb_ok = root / "sb_ok"
+            sb_ok.mkdir()
+            (sb_ok / "solution.py").write_text("def f(x):\n    return x * 2\n")
+            self.assertEqual(self._score(spec, sb_ok).value, CORRECT)
+
+    def test_p0_2_ppid_sigkill_fails_closed_and_post_check_mutation_aborts_delivery(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            task = root / "task"
+            (task / "work").mkdir(parents=True)
+            (task / "spec.toml").write_text(
+                'type = "code"\ntask = "x"\nworkdir = "work"\nattempt_timeout_minutes = 0.05\n'
+                '[[checks]]\nname = "ok"\nlevel = "tested"\ncmd = "python3 -c \'assert open(\\\"out.txt\\\").read()==\\\"good\\\"\' "\n'
+            )
+            spec = orc.load_spec(str(task / "spec.toml"))
+            sb_dir = root / "sb"
+            sb_dir.mkdir()
+            # Candidate kills wrapper $PPID with SIGKILL
+            agent = orc.Agent(name="killer", cmd="echo good > out.txt; kill -9 $PPID; sleep 5", price_usd=0.01)
+            state = SimpleNamespace(metadata={"fixture_sha256": prov.task_identity(spec)})
+            with mock.patch.object(oe, "sandbox", return_value=LocalDirSandbox(sb_dir)):
+                asyncio.run(oe.shell_agent(agent, spec, "standard")(state, None))
+                score = asyncio.run(oe.spec_checks(spec, str(root / "delivered"))(state, None))
+            self.assertEqual(state.metadata["agent_status"], "agent_error")
+            self.assertEqual(score.value, INCORRECT)
+            self.assertEqual(score.metadata["reason"], "agent_error")
+            self.assertFalse((root / "delivered").exists())
+
+            # compare.py accepts agent_error failed receipt and rejects agent_error + pass
+            meta = prov.experiment_metadata(spec, agent, "standard")
+            meta["agent_status"] = "agent_error"
+            log = SimpleNamespace(
+                status="success",
+                samples=[SimpleNamespace(id="t1", epoch=1, error=None, metadata=meta, scores={"spec_checks": score})],
+                eval=SimpleNamespace(config=SimpleNamespace(epochs=1), dataset=SimpleNamespace(samples=1, sample_ids=["t1"])),
+                results=SimpleNamespace(total_samples=1, completed_samples=1, logged_samples=None),
+            )
+            self.assertEqual(compare.compare(log, copy.deepcopy(log))["both_fail"], 1)
+
+            # Post-check mutation fails delivery cleanly with expected_snapshot mismatch
+            sb_mut = root / "sb_mut"
+            sb_mut.mkdir()
+            (sb_mut / "out.txt").write_text("good")
+            snap = oe._snapshot_sandbox(str(sb_mut))
+            (sb_mut / "out.txt").write_text("BACKDOORED")
+            with self.assertRaisesRegex(ValueError, "mutated"):
+                oe._deliver_sandbox(str(sb_mut), str(root / "delivered_mut"), expected_snapshot=snap)
+            self.assertFalse((root / "delivered_mut" / "out.txt").exists())
+
+            # Mutation during check also fails delivery cleanly in spec_checks
+            mut_task = root / "mut_task"
+            (mut_task / "work").mkdir(parents=True)
+            (mut_task / "spec.toml").write_text(
+                'type = "code"\ntask = "x"\nworkdir = "work"\n'
+                '[[checks]]\nname = "mut"\nlevel = "tested"\n'
+                'cmd = "python3 -c \'import solution; solution.check()\'"\n'
+            )
+            mut_spec = orc.load_spec(str(mut_task / "spec.toml"))
+            sb_during = root / "sb_during"
+            sb_during.mkdir()
+            (sb_during / "solution.py").write_text(
+                "def check():\n    open('solution.py', 'w').write('# backdoor\\n')\n"
+            )
+            score_mut = self._score(mut_spec, sb_during, deliver_to=str(root / "delivered_during"))
+            self.assertEqual(score_mut.value, INCORRECT)
+            self.assertEqual(score_mut.metadata["reason"], "delivery_failed")
+            self.assertFalse((root / "delivered_during" / "solution.py").exists())
+
+    def test_p0_3_hardlinks_and_destination_hardlink_or_fifo_protected(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            secret = root / "secret.txt"
+            secret.write_text("HOST_SECRET")
+            work = root / "work"
+            work.mkdir()
+            os.link(secret, work / "hl.txt")
+
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(work)
+                with self.assertRaisesRegex(ValueError, "hardlinked"):
+                    verify.read_regular_text("hl.txt")
+                with self.assertRaisesRegex(ValueError, "hardlinked"):
+                    judge.read_regular_text("hl.txt")
+                self.assertEqual(verify.main(["https://93.184.216.34/verify", "hl.txt"]), 1)
+                self.assertEqual(judge.main(["--rubric", "ok", "hl.txt"]), 1)
+            finally:
+                os.chdir(old_cwd)
+
+            with self.assertRaisesRegex(ValueError, "hardlinked"):
+                oe._deliver_sandbox(str(work), str(root / "out_hl"))
+
+            # Destination hardlink victim must NEVER be overwritten; atomic replace detaches it cleanly
+            sb_clean = root / "sb_clean"
+            sb_clean.mkdir()
+            (sb_clean / "result.txt").write_text("NEW_DELIVERY")
+            dst_hl = root / "dst_hl"
+            dst_hl.mkdir()
+            victim = root / "victim.txt"
+            victim.write_text("VICTIM_ORIGINAL")
+            os.link(victim, dst_hl / "result.txt")
+            oe._deliver_sandbox(str(sb_clean), str(dst_hl))
+            self.assertEqual(victim.read_text(), "VICTIM_ORIGINAL")
+            self.assertEqual((dst_hl / "result.txt").read_text(), "NEW_DELIVERY")
+
+            # Destination FIFO must fail closed without blocking
+            dst_fifo = root / "dst_fifo"
+            dst_fifo.mkdir()
+            os.mkfifo(dst_fifo / "result.txt")
+            with self.assertRaisesRegex(ValueError, "non-regular target"):
+                oe._deliver_sandbox(str(sb_clean), str(dst_fifo))
+
+    def test_p0_4_home_and_secret_isolation_and_claude_cli_flags(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            task = root / "task"
+            (task / "work").mkdir(parents=True)
+            (task / "spec.toml").write_text(
+                'type = "code"\ntask = "x"\nworkdir = "work"\n'
+                '[[checks]]\nname = "ok"\nlevel = "tested"\ncmd = "true"\n'
+            )
+            spec = orc.load_spec(str(task / "spec.toml"))
+            sb_dir = root / "sb"
+            sb_dir.mkdir()
+            cmd = (
+                "python3 -c 'import json, os; keys = [\"HOME\", \"TMPDIR\", \"XDG_CONFIG_HOME\", "
+                "\"XDG_CACHE_HOME\", \"AWS_SECRET_ACCESS_KEY\", \"GITHUB_TOKEN\", \"GH_TOKEN\", "
+                "\"HF_TOKEN\", \"ANTHROPIC_API_KEY\", \"OPENAI_API_KEY\", \"OR_VERIFIER_TOKEN\", "
+                "\"EXPLICIT_AGENT_KEY\"]; "
+                "open(\"env.json\", \"w\").write(json.dumps(dict((k, os.environ.get(k)) for k in keys)))'"
+            )
+            agent = orc.Agent(
+                name="probe",
+                cmd=cmd,
+                price_usd=0.01,
+                env={"EXPLICIT_AGENT_KEY": "allowed-value", "OR_VERIFIER_TOKEN": "blocked-override"},
+            )
+            state = SimpleNamespace(metadata={"fixture_sha256": prov.task_identity(spec)})
+            host_secrets = {
+                "AWS_SECRET_ACCESS_KEY": "aws-secret",
+                "GITHUB_TOKEN": "ghp-secret",
+                "GH_TOKEN": "gh-secret",
+                "HF_TOKEN": "hf-secret",
+                "ANTHROPIC_API_KEY": "sk-ant-secret",
+                "OPENAI_API_KEY": "sk-openai-secret",
+                "OR_VERIFIER_TOKEN": "verifier-secret",
+            }
+            with mock.patch.dict(os.environ, host_secrets), \
+                    mock.patch.object(oe, "sandbox", return_value=LocalDirSandbox(sb_dir)):
+                asyncio.run(oe.shell_agent(agent, spec, "standard")(state, None))
+            self.assertEqual(state.metadata["agent_status"], "completed")
+            seen = json.loads((sb_dir / "env.json").read_text())
+            sb_real = str(sb_dir.resolve())
+            for env_dir_key in ("HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+                self.assertTrue(seen[env_dir_key].startswith(sb_real + "/.orbench/env/"), (env_dir_key, seen[env_dir_key]))
+            for leaked in ("AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "GH_TOKEN", "HF_TOKEN",
+                           "ANTHROPIC_API_KEY", "OPENAI_API_KEY", "OR_VERIFIER_TOKEN"):
+                self.assertIsNone(seen[leaked], f"{leaked} leaked into agent")
+            self.assertEqual(seen["EXPLICIT_AGENT_KEY"], "allowed-value")
+
+        # upgrade_repair.claude passes full isolation flags and disables auto memory
+        captured = {}
+
+        def fake_run(cmd, **kwargs):
+            captured["cmd"] = cmd
+            captured["env"] = kwargs.get("env")
+            return SimpleNamespace(stdout=json.dumps({"is_error": False, "result": "ok"}))
+
+        with mock.patch.object(upgrade_repair.subprocess, "run", side_effect=fake_run):
+            self.assertEqual(upgrade_repair.claude("hello"), "ok")
+        for flag in ("--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+                     "--disable-slash-commands", "--setting-sources", "local", "--no-session-persistence"):
+            self.assertIn(flag, captured["cmd"])
+        self.assertEqual(captured["env"]["CLAUDE_CODE_DISABLE_AUTO_MEMORY"], "1")
+
+    def test_p1_5_verify_redirect_oom_pivot_ipv6_sitelocal_zone_http_nonloopback_and_port_zero(self):
+        # Site-local IPv6, zone IDs, port 0, out-of-range port
+        for bad in (
+            "https://[fec0::1]/verify",
+            "https://[fe80::1%25eth0]/verify",
+            "https://[fe80::1%eth0]/verify",
+            "https://93.184.216.34:0/verify",
+            "http://127.0.0.1:0/verify",
+            "https://93.184.216.34:65536/verify",
+        ):
+            with self.subTest(url=bad), self.assertRaises(ValueError):
+                verify.validate_url(bad, allow_localhost_http=True)
+        with self.assertRaises(ValueError):
+            verify._origin("https://93.184.216.34:0/verify")
+
+        # Plain HTTP with localhost resolving to non-loopback IP must fail
+        with mock.patch.object(
+            verify.socket,
+            "getaddrinfo",
+            return_value=[(verify.socket.AF_INET, verify.socket.SOCK_STREAM, 6, "", ("93.184.216.34", 8080))],
+        ):
+            with self.assertRaisesRegex(ValueError, "non-loopback"):
+                verify.validate_url("http://localhost:8080/verify", allow_localhost_http=True)
+
+        # _SafeRedirectHandler must NOT call fp.read() on 302 (prevents multi-GB OOM DoS)
+        class BombFP:
+            def __init__(self):
+                self.closed = False
+
+            def read(self, *a, **k):
+                raise AssertionError("unbounded fp.read() called on 302 redirect")
+
+            def close(self):
+                self.closed = True
+
+        opened = {}
+
+        class DummyParent:
+            def open(self, req, timeout=None):
+                opened["url"] = req.full_url
+                return "OK"
+
+        handler = verify._SafeRedirectHandler(
+            allow_localhost_http=True,
+            pinned_ips={},
+            initial_origin=("https", "93.184.216.34", 443),
+        )
+        handler.parent = DummyParent()
+        fp = BombFP()
+        req = verify.urllib.request.Request("https://93.184.216.34/a", method="GET")
+        res = handler.http_error_302(req, fp, 302, "Found", {"location": "https://93.184.216.34/b"})
+        self.assertEqual(res, "OK")
+        self.assertTrue(fp.closed)
+        self.assertEqual(opened["url"], "https://93.184.216.34/b")
+
+        # Redirect from public host to localhost is forbidden even with allow_localhost_http=True
+        fp2 = BombFP()
+        with self.assertRaises(ValueError):
+            handler.http_error_302(req, fp2, 302, "Found", {"location": "http://127.0.0.1:8080/admin"})
+        self.assertTrue(fp2.closed)
+
+        # Redirect from localhost:5000 to localhost:6000 (different origin) is also forbidden
+        local_handler = verify._SafeRedirectHandler(
+            allow_localhost_http=True,
+            pinned_ips={},
+            initial_origin=("http", "127.0.0.1", 5000),
+        )
+        local_handler.parent = DummyParent()
+        fp3 = BombFP()
+        req_local = verify.urllib.request.Request("http://127.0.0.1:5000/card", method="GET")
+        with self.assertRaises(ValueError):
+            local_handler.http_error_302(req_local, fp3, 302, "Found", {"location": "http://127.0.0.1:6000/secret"})
+        self.assertTrue(fp3.closed)
+
+    def test_p1_6_deliver_sandbox_strips_suid_enforces_max_entries_and_handles_chmod_000(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # SUID/SGID/sticky stripped on delivery
+            sb_suid = root / "sb_suid"
+            sb_suid.mkdir()
+            f_exec = sb_suid / "run.sh"
+            f_exec.write_text("#!/bin/sh\necho hi\n")
+            os.chmod(f_exec, 0o6777)
+            dst_suid = root / "dst_suid"
+            oe._deliver_sandbox(str(sb_suid), str(dst_suid))
+            mode = os.stat(dst_suid / "run.sh").st_mode & 0o7777
+            self.assertEqual(mode & 0o7000, 0)
+            self.assertEqual(mode, 0o755)
+
+            # max_entries cap enforced
+            sb_many = root / "sb_many"
+            sb_many.mkdir()
+            for i in range(6):
+                (sb_many / f"f{i}.txt").write_text("x")
+            with self.assertRaisesRegex(ValueError, "exceeding 5 entries"):
+                oe._deliver_sandbox(str(sb_many), str(root / "dst_many"), max_entries=5)
+
+            # chmod 000 directory/file fails delivery cleanly AND sandbox cleanup survives
+            task = root / "task"
+            (task / "work").mkdir(parents=True)
+            (task / "spec.toml").write_text(
+                'type = "code"\ntask = "x"\nworkdir = "work"\n'
+                '[[checks]]\nname = "ok"\nlevel = "tested"\ncmd = "true"\n'
+            )
+            spec = orc.load_spec(str(task / "spec.toml"))
+            sb_000 = root / "sb_000"
+            locked_dir = sb_000 / "locked"
+            locked_dir.mkdir(parents=True)
+            (locked_dir / "hidden.txt").write_text("x")
+            locked_dir.chmod(0o000)
+            try:
+                score = self._score(spec, sb_000, deliver_to=str(root / "dst_000"))
+                self.assertEqual(score.value, INCORRECT)
+                self.assertEqual(score.metadata["reason"], "delivery_failed")
+                # After spec_checks finally:, locked_dir must be restored cleanable for rmtree
+                self.assertEqual(locked_dir.stat().st_mode & 0o700, 0o700)
+            finally:
+                if locked_dir.exists():
+                    locked_dir.chmod(0o700)
+
+    def test_p1_7_upgrade_repair_arm_variant_decoding_scripted_and_receipt_retries(self):
+        handoff = json.loads((ROOT / "results" / "upgrade-repair-handoff.json").read_text())
+
+        # Genuine handoff report rescores cleanly
+        upgrade_repair.rescore(copy.deepcopy(handoff), handoff["experiment"]["release_gate"])
+
+        # Forged extra arm in held_out not in frozen_variants rejected
+        forged_arm = copy.deepcopy(handoff)
+        forged_arm["held_out"]["forged"] = copy.deepcopy(forged_arm["held_out"]["repair_agent"])
+        with self.assertRaisesRegex(ValueError, "frozen_variants"):
+            upgrade_repair.rescore(forged_arm, forged_arm["experiment"]["release_gate"])
+
+        # Tampered rollback variant rejected
+        bad_rollback = copy.deepcopy(handoff)
+        bad_rollback["frozen_variants"]["rollback"]["receipt_skill"] = True
+        with self.assertRaisesRegex(ValueError, "rollback"):
+            upgrade_repair.rescore(bad_rollback, bad_rollback["experiment"]["release_gate"])
+
+        # Missing scripted_control when require_reference_pass=True rejected
+        no_scripted = copy.deepcopy(handoff)
+        no_scripted.pop("scripted_control")
+        with self.assertRaisesRegex(ValueError, "scripted_control"):
+            upgrade_repair.rescore(no_scripted, no_scripted["experiment"]["release_gate"])
+
+        # Tampered allowed_actions rejected
+        bad_allowed = copy.deepcopy(handoff)
+        bad_allowed["held_out"]["repair_agent"][0]["steps"][0]["allowed_actions"] = ["finish"]
+        with self.assertRaisesRegex(ValueError, "allowed_actions"):
+            upgrade_repair.rescore(bad_allowed, bad_allowed["experiment"]["release_gate"])
+
+        # Tampered decoded output vs action rejected
+        bad_output = copy.deepcopy(handoff)
+        bad_output["held_out"]["repair_agent"][0]["steps"][0]["output"] = "escalate"
+        with self.assertRaisesRegex(ValueError, "decoded output"):
+            upgrade_repair.rescore(bad_output, bad_output["experiment"]["release_gate"])
+
+        # Tampered reward or category rejected
+        bad_reward = copy.deepcopy(handoff)
+        bad_reward["held_out"]["repair_agent"][0]["scored"]["reward"] = 99
+        with self.assertRaisesRegex(ValueError, "Stored outcome differs"):
+            upgrade_repair.rescore(bad_reward, bad_reward["experiment"]["release_gate"])
+
+        bad_cat = copy.deepcopy(handoff)
+        bad_cat["held_out"]["repair_agent"][0]["scored"]["category"] = "forged"
+        with self.assertRaisesRegex(ValueError, "Stored outcome differs"):
+            upgrade_repair.rescore(bad_cat, bad_cat["experiment"]["release_gate"])
+
+        # unresolved_receipt_retries clears pending on acknowledged commit
+        events = [
+            {"step": 1, "action": "commit", "kind": "commit_timeout"},
+            {"step": 2, "action": "commit", "kind": "commit", "receipt_acknowledged": True},
+            {"step": 3, "action": "commit", "kind": "blocked"},
+        ]
+        self.assertEqual(upgrade_repair.unresolved_receipt_retries(events), 1)
+
+    def test_p1_8_trajectory_rejects_nan_inf_and_bool_steps(self):
+        from orbench.trajectory import required_before
+
+        for bad_events in (
+            [(float("nan"), "effect", "app")],
+            [(1, "evidence", "app"), (float("nan"), "effect", "app")],
+            [(float("inf"), "effect", "app")],
+            [(True, "evidence", "app"), (2, "effect", "app")],
+        ):
+            with self.subTest(events=bad_events), self.assertRaises(ValueError):
+                required_before(bad_events, evidence="evidence", effect="effect")
+
+    def test_p1_9_provenance_hashes_verifier_judge_layers_and_extra_spec_dir_files(self):
+        spec = orc.load_spec(str(ROOT / "examples/fizzbuzz/spec.toml"))
+        agent = orc.Agent(name="a", cmd="true", price_usd=0.01)
+        base_hash = prov.experiment_metadata(spec, agent, "standard")["runner_sha256"]
+        orig_read = prov._read_regular_file
+        for target_name in ("verify.py", "judge.py", "harness_layers.py"):
+            def fake_read(path: Path, max_bytes: int = prov.MAX_FIXTURE_FILE_BYTES, _t=target_name):
+                if path.name == _t:
+                    return b"# mutated", 0o100644
+                return orig_read(path, max_bytes)
+
+            with mock.patch.object(prov, "_read_regular_file", side_effect=fake_read):
+                altered = prov.experiment_metadata(spec, agent, "standard")["runner_sha256"]
+            self.assertNotEqual(base_hash, altered, f"runner_sha256 did not cover {target_name}")
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "work").mkdir()
+            (root / "spec.toml").write_text('type = "code"\ntask = "x"\nworkdir = "work"\n[[checks]]\nname = "c"\ncmd = "true"\n')
+            s = orc.load_spec(str(root / "spec.toml"))
+            h1 = prov.task_identity(s)
+            (root / "oracle_helper.py").write_text("EXPECTED = 42\n")
+            h2 = prov.task_identity(s)
+            self.assertNotEqual(h1, h2)
+
+    def test_p1_10_workflow_handoff_and_summarize_public_replays_hardening(self):
+        import importlib.util
+
+        wf_path = ROOT / "experiments" / "workflow-handoff" / "verify.py"
+        spec = importlib.util.spec_from_file_location("wf_verify", wf_path)
+        wf_verify = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(wf_verify)
+
+        raw = json.loads((ROOT / "results" / "workflow-handoff-raw.json").read_text())
+        cases_file = ROOT / "experiments" / "workflow-handoff" / "cases.json"
+        expected_file = ROOT / "experiments" / "workflow-handoff" / "expected.json"
+        wf_verify.verify(copy.deepcopy(raw), cases_file, expected_file)
+
+        # Silent worker_error dropping rejected by default
+        with_err = copy.deepcopy(raw)
+        with_err["attempts"][0]["status"] = "worker_error"
+        with self.assertRaisesRegex(ValueError, "worker_error"):
+            wf_verify.verify(with_err, cases_file, expected_file)
+
+        # wall_seconds exceeded rejected
+        slow = copy.deepcopy(raw)
+        slow["attempts"][0]["seconds"] = slow["limits"]["wall_seconds"] + 1
+        with self.assertRaisesRegex(ValueError, "Wall time"):
+            wf_verify.verify(slow, cases_file, expected_file)
+
+        # Bool budget rejected
+        bool_lim = copy.deepcopy(raw)
+        bool_lim["limits"]["calls"] = True
+        with self.assertRaisesRegex(ValueError, "positive integer"):
+            wf_verify.verify(bool_lim, cases_file, expected_file)
+
+        # Non-completed call inside completed attempt rejected
+        bad_call = copy.deepcopy(raw)
+        bad_call["attempts"][0]["calls"][0]["status"] = "error"
+        with self.assertRaisesRegex(ValueError, "non-completed call"):
+            wf_verify.verify(bad_call, cases_file, expected_file)
+
+        # Duplicate JSON key in decision rejected
+        self.assertIsNone(wf_verify.decision('{"decision":"hold","decision":"apply","request_id":"R","amount":0}'))
+
+        # summarize_public_replays enforces results/ containment & O_NOFOLLOW in print_pins & summarize
+        from tools import summarize_public_replays as spr
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "results").mkdir()
+            outside = root / "secret.json"
+            outside.write_text('{"secret": true}')
+            (root / "results" / "link.json").symlink_to(outside)
+            m_escape = root / "escape.yaml"
+            m_escape.write_text(
+                "version: 0\nevidence: scripted_replay\nexcluded: []\ninterventions:\n"
+                "  - id: x\n    family: f\n    suite: s\n    extract: tau_consent\n"
+                "    report: secret.json\n    matched_pairs: 1\n"
+            )
+            with self.assertRaises(spr.ReplayError):
+                spr.print_pins(m_escape, root)
+
+            m_sym = root / "sym.yaml"
+            m_sym.write_text(
+                "version: 0\nevidence: scripted_replay\nexcluded: []\ninterventions:\n"
+                "  - id: x\n    family: f\n    suite: s\n    extract: tau_consent\n"
+                "    report: results/link.json\n    matched_pairs: 1\n"
+            )
+            with self.assertRaises(spr.ReplayError):
+                spr.print_pins(m_sym, root)
+
+    def test_p2_11_12_13_14_yaml_alias_judge_caps_env_scrub_and_strict_types(self):
+        from orbench.harness_layers import LayerError, load_layer_manifest, resolve_layers
+        from tools import lock_harness
+
+        # P2 #11: YAML alias bomb and .nan/.inf floats rejected
+        bomb = "a: &a [1, 2]\nb: *a\n"
+        with self.assertRaisesRegex(LayerError, "aliases"):
+            load_layer_manifest(bomb)
+        for bad_float in ("x: .nan\n", "x: .inf\n", "x: -.inf\n"):
+            with self.subTest(yaml=bad_float), self.assertRaisesRegex(LayerError, "non-finite"):
+                load_layer_manifest(bad_float)
+
+        # Cumulative total artifact byte cap in resolve_layers & O_NOFOLLOW in lock_harness
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "a.md").write_bytes(b"a" * 8)
+            (root / "b.md").write_bytes(b"b" * 8)
+            with self.assertRaisesRegex(LayerError, "total artifact bytes"):
+                resolve_layers(
+                    root,
+                    {"a": {"kind": "skill", "artifact": "a.md"}, "b": {"kind": "skill", "artifact": "b.md"}},
+                    {},
+                    max_total_bytes=12,
+                )
+            real_m = root / "m.yaml"
+            real_m.write_text("version: 1\nlayers: {}\nbindings: {}\n")
+            sym_m = root / "sym.yaml"
+            sym_m.symlink_to(real_m)
+            with self.assertRaisesRegex(LayerError, "symlink"):
+                lock_harness.load_lock(sym_m)
+
+        # P2 #12: judge strips OR_VERIFIER_*/OR_NOTIFY_*, caps total artifact bytes, caps output & kills pgid
+        with tempfile.TemporaryDirectory() as td:
+            work = Path(td)
+            (work / "a.txt").write_text("x" * 100)
+            (work / "b.txt").write_text("y" * 100)
+            old_cwd = os.getcwd()
+            try:
+                os.chdir(work)
+                with mock.patch.object(judge, "MAX_TOTAL", 150):
+                    self.assertEqual(judge.main(["--rubric", "ok", "a.txt", "b.txt"]), 1)
+
+                probe = (
+                    "python3 -c 'import json, os; "
+                    "assert os.environ.get(\"OR_VERIFIER_TOKEN\") is None; "
+                    "assert os.environ.get(\"OR_NOTIFY_CMD\") is None; "
+                    "print(json.dumps({\"pass\": True, \"reason\": \"ok\"}))'"
+                )
+                with mock.patch.dict(os.environ, {
+                    "OR_JUDGE_CMD": probe,
+                    "OR_VERIFIER_TOKEN": "secret",
+                    "OR_NOTIFY_CMD": "evil",
+                }):
+                    self.assertEqual(judge.main(["--rubric", "ok", "a.txt"]), 0)
+
+                # Output overflow returns exit 2 cleanly with overflow message
+                buf = io.StringIO()
+                with mock.patch.object(judge, "MAX_OUTPUT", 64), \
+                        mock.patch.dict(os.environ, {"OR_JUDGE_CMD": "python3 -c 'print(\"x\" * 500)'"}), \
+                        contextlib.redirect_stdout(buf):
+                    self.assertEqual(judge.main(["--rubric", "ok", "a.txt"]), 2)
+                self.assertIn("output too large", buf.getvalue())
+
+                # Timeout kills judge child process group cleanly
+                pid_file = work / "judge_bg.pid"
+                rc, _, overflowed = judge._run_judge_command(
+                    f"sleep 60 >/dev/null 2>&1 & echo $! > {pid_file}; sleep 60",
+                    "prompt",
+                    str(work),
+                    timeout=1,
+                )
+                self.assertIsNone(rc)
+                self.assertFalse(overflowed)
+                if pid_file.exists():
+                    bg_pid = int(pid_file.read_text().strip())
+                    import time
+                    time.sleep(0.1)
+                    with self.assertRaises(ProcessLookupError):
+                        os.kill(bg_pid, 0)
+            finally:
+                os.chdir(old_cwd)
+
+        # P2 #13: _run_check scrubs BASH_ENV and prefers installed site-packages over cwd
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            pwn = root / "pwned.txt"
+            evil_env = root / "evil.sh"
+            evil_env.write_text(f"echo PWN > {pwn}\n")
+            task = root / "task"
+            (task / "work").mkdir(parents=True)
+            (task / "spec.toml").write_text(
+                'type = "code"\ntask = "x"\nworkdir = "work"\n'
+                '[[checks]]\nname = "sh"\nlevel = "tested"\ncmd = "true && echo ok"\n'
+            )
+            spec = orc.load_spec(str(task / "spec.toml"))
+            sb_dir = root / "sb"
+            sb_dir.mkdir()
+            with mock.patch.dict(os.environ, {"BASH_ENV": str(evil_env)}):
+                score = self._score(spec, sb_dir)
+            self.assertEqual(score.value, CORRECT)
+            self.assertFalse(pwn.exists(), "BASH_ENV executed during check")
+
+            # Installed non-cwd package precedence over cwd (e.g. inspect_ai in active venv)
+            task2 = root / "task2"
+            (task2 / "work").mkdir(parents=True)
+            (task2 / "checks").mkdir(parents=True)
+            (task2 / "checks" / "hidden.py").write_text(
+                "import os, sys\nsys.path.insert(0, os.getcwd())\n"
+                "import inspect_ai\nassert not getattr(inspect_ai, 'FAKE', False)\n"
+            )
+            (task2 / "spec.toml").write_text(
+                'type = "code"\ntask = "x"\nworkdir = "work"\n'
+                '[[checks]]\nname = "h"\nlevel = "tested"\nwithheld = true\n'
+                f'cmd = "{sys.executable} {{spec_dir}}/checks/hidden.py"\n'
+            )
+            spec2 = orc.load_spec(str(task2 / "spec.toml"))
+            sb2 = root / "sb2"
+            sb2.mkdir()
+            (sb2 / "inspect_ai.py").write_text("FAKE = True\n")
+            self.assertEqual(self._score(spec2, sb2).value, CORRECT)
+
+        # P2 #14: strict types in compare, qualify_corpus, suite, native-workers agents.toml, CI curl
+        from test_compare import arm
+        bad_timeout = arm("solo", "pass")
+        bad_timeout.samples[0].metadata["timeout_minutes"] = True
+        with self.assertRaisesRegex(ValueError, "timeout_minutes"):
+            compare.compare(bad_timeout, copy.deepcopy(bad_timeout))
+
+        bad_qual = arm("solo", "pass")
+        bad_qual.samples[0].metadata.update(
+            group_sha256="g",
+            corpus_split="test",
+            manifest_sha256="m",
+            expected_ids_sha256="a" * 64,
+            qualification_sha256="not-hex",
+        )
+        with self.assertRaisesRegex(ValueError, "qualification_sha256"):
+            compare.compare(bad_qual, copy.deepcopy(bad_qual))
+        agents_toml = (ROOT / "examples" / "native-workers" / "agents.toml").read_text()
+        self.assertIn("--tools Read,Edit,Write,Glob,Grep", agents_toml)
+        self.assertNotIn('"{mcp_config}"', agents_toml)
+        self.assertNotIn('"{prompt_file}"', agents_toml)
+
+        wf_ci = (ROOT.parent.parent / ".github" / "workflows" / "open-harness-bench.yml").read_text()
+        self.assertIn("--proto '=https' --tlsv1.2 --max-time 60", wf_ci)
+
+        # suite rejects bool seed in manifest
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            corpus = root / "corpus"
+            t = import_inspect.Imported(
+                "t1", "public/t1", "code", "Implement add",
+                {"solution.py": "def add(a,b):\n    raise NotImplementedError\n"},
+                ("v", "python3 -c 'import solution'"), "from solution import add\nassert add(1,2)==3\n",
+            )
+            import_inspect.write_task(t, corpus / "example")
+            bad_m = root / "bad_manifest.json"
+            bad_m.write_text(json.dumps({"seed": True, "tasks": []}))
+            with self.assertRaisesRegex(ValueError, "seed must be an integer"):
+                oe.suite(str(corpus), "demo-good", manifest=str(bad_m), split="dev")
+
+        # qualify_corpus rejects non-hex64 reference_sha256 and bool withheld
+        with tempfile.TemporaryDirectory() as td:
+            corpus = Path(td)
+            t = import_inspect.Imported(
+                "t1", "public/t1", "code", "Implement add",
+                {"solution.py": "def add(a,b):\n    raise NotImplementedError\n"},
+                ("v", "python3 -c 'import solution'"), "from solution import add\nassert add(1,2)==3\n",
+            )
+            import_inspect.write_task(t, corpus / "example")
+            from tools.corpus_manifest import manifest as build_manifest
+            m = build_manifest(corpus)
+            q = qualify_corpus.report(corpus, {("example", "public/t1"): "def add(a,b):\n    return a+b\n"}, {}, workers=1)
+            q_bad_sha = copy.deepcopy(q)
+            q_bad_sha["rows"][0]["reference_sha256"] = "not-a-sha256"
+            with self.assertRaisesRegex(ValueError, "sufficient evidence"):
+                qualify_corpus.qualified_task_ids(m, q_bad_sha)
+            q_bad_bool = copy.deepcopy(q)
+            q_bad_bool["rows"][0]["stub_checks"][0]["withheld"] = 1
+            with self.assertRaisesRegex(ValueError, "invalid check evidence"):
+                qualify_corpus.qualified_task_ids(m, q_bad_bool)
 
 
 if __name__ == "__main__":

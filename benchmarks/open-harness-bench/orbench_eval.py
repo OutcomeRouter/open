@@ -33,10 +33,13 @@ from orbench.provenance import _read_regular_file, experiment_metadata, task_ide
 
 _CHECK_MARKER = "__ORBENCH_CHECK_COMPLETE__:"
 _AGENT_TIMEOUT_MARKER = "__ORBENCH_AGENT_TIMEOUT__:"
+_AGENT_COMPLETE_MARKER = "__ORBENCH_AGENT_COMPLETE__:"
 _SAFE_PYTHON_FLAGS = frozenset({"-P", "-I", "-s", "-S", "-B", "-E", "-u"})
 _IGNORED_DELIVERY = frozenset({".orbench", "sandbox-tools", "__pycache__"})
 _MAX_DELIVERY_FILE_BYTES = 10 * 1024 * 1024
 _MAX_DELIVERY_TOTAL_BYTES = 100 * 1024 * 1024
+_MAX_DELIVERY_ENTRIES = 10_000
+_HEX64_CHARS = frozenset("0123456789abcdef")
 
 _CLEAN_PROTECT_SCRIPT = (
     "import os, shutil, stat, sys\n"
@@ -68,10 +71,24 @@ _CLEAN_PROTECT_SCRIPT = (
     "        _make_writable_dir(parent)\n"
     "    _make_writable_dir(path)\n"
     "    func(path)\n"
+    "def _remove_entry(path):\n"
+    "    if os.path.islink(path):\n"
+    "        os.unlink(path)\n"
+    "    elif os.path.isdir(path):\n"
+    "        _make_tree_writable(path)\n"
+    "        shutil.rmtree(path, onexc=_on_rm_error)\n"
+    "    elif os.path.lexists(path):\n"
+    "        os.unlink(path)\n"
+    "def _purge_pycache(dirpath):\n"
+    "    if os.path.islink(dirpath) or not os.path.isdir(dirpath):\n"
+    "        return\n"
+    "    _make_writable_dir(dirpath)\n"
+    "    _remove_entry(os.path.join(dirpath, '__pycache__'))\n"
     "rel = os.path.normpath(sys.argv[1])\n"
     "if os.path.isabs(rel) or rel in ('', '.') or rel == '..' or rel.startswith('..' + os.sep):\n"
     "    raise SystemExit(2)\n"
     "_make_writable_dir('.')\n"
+    "_purge_pycache('.')\n"
     "parts = rel.split(os.sep)\n"
     "cur = ''\n"
     "for part in parts[:-1]:\n"
@@ -84,17 +101,31 @@ _CLEAN_PROTECT_SCRIPT = (
     "        break\n"
     "    if os.path.isdir(cur):\n"
     "        _make_writable_dir(cur)\n"
-    "if os.path.islink(rel):\n"
-    "    os.unlink(rel)\n"
-    "elif os.path.isdir(rel):\n"
-    "    _make_tree_writable(rel)\n"
-    "    shutil.rmtree(rel, onexc=_on_rm_error)\n"
-    "elif os.path.lexists(rel):\n"
-    "    os.unlink(rel)\n"
+    "        _purge_pycache(cur)\n"
+    "_remove_entry(rel)\n"
+    "if rel.endswith('.py'):\n"
+    "    parent = os.path.dirname(rel) or '.'\n"
+    "    stem = os.path.basename(rel)[:-3]\n"
+    "    if not os.path.islink(parent) and os.path.isdir(parent):\n"
+    "        _make_writable_dir(parent)\n"
+    "        _purge_pycache(parent)\n"
+    "        _remove_entry(os.path.join(parent, stem))\n"
+    "        for name in os.listdir(parent):\n"
+    "            for ext in ('.so', '.pyd', '.pyc', '.pyo'):\n"
+    "                if name == stem + ext or (name.startswith(stem + '.') and name.endswith(ext)):\n"
+    "                    _remove_entry(os.path.join(parent, name))\n"
+    "                    break\n"
 )
 
+# Security boundary note: _AGENT_PGID_WRAPPER places the agent in its own
+# process group (start_new_session=True), strips host secrets, isolates
+# HOME/TMPDIR/XDG_* per attempt, and emits a completion sentinel only after
+# wait() and killpg() succeed cleanly. However, under the local sandbox a
+# same-UID adversarial candidate can still call setsid() to leave the process
+# group; true process/filesystem containment of untrusted adversarial
+# candidates requires container / PID-namespace isolation.
 _AGENT_PGID_WRAPPER = r"""
-import os, signal, subprocess, sys, time
+import json, os, signal, subprocess, sys, time
 
 def _kill_group(pgid):
     for sig in (signal.SIGTERM, signal.SIGKILL):
@@ -107,20 +138,81 @@ def _kill_group(pgid):
 
 def _main():
     timeout_sentinel = sys.stdin.readline().strip()
+    complete_sentinel = sys.stdin.readline().strip()
+    explicit_raw = sys.stdin.readline().strip()
+    explicit_env = json.loads(explicit_raw) if explicit_raw else {}
     timeout_s = float(sys.argv[1])
     cmd = sys.argv[2]
-    stripped = {
+    err_fd = os.dup(2)
+    evaluator_stripped = {
         "OR_VERIFIER_TOKEN",
         "OR_VERIFIER_ALLOW_LOCALHOST_HTTP",
         "OR_JUDGE_CMD",
         "ORBENCH_HOME",
         "OR_NOTIFY_CMD",
     }
-    prefixes = ("OR_VERIFIER_", "OR_JUDGE_", "OR_NOTIFY_")
+    evaluator_prefixes = ("OR_VERIFIER_", "OR_JUDGE_", "OR_NOTIFY_")
+    secret_stripped = evaluator_stripped | {
+        "GITHUB_TOKEN",
+        "GH_TOKEN",
+        "GITLAB_TOKEN",
+        "HF_TOKEN",
+        "HUGGING_FACE_HUB_TOKEN",
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+        "GOOGLE_API_KEY",
+        "OPENROUTER_API_KEY",
+        "AZURE_OPENAI_API_KEY",
+        "NPM_TOKEN",
+        "PYPI_TOKEN",
+        "TWINE_PASSWORD",
+        "DOCKER_PASSWORD",
+        "SLACK_TOKEN",
+        "DATABASE_URL",
+        "SSH_AUTH_SOCK",
+        "SSH_AGENT_PID",
+        "GPG_AGENT_INFO",
+        "KUBECONFIG",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "NETRC",
+    }
+    secret_prefixes = evaluator_prefixes + (
+        "AWS_",
+        "AZURE_",
+        "GCP_",
+        "GOOGLE_CLOUD_",
+        "CLAUDE_CODE_",
+        "ANTHROPIC_",
+        "OPENAI_",
+        "GITHUB_",
+        "GH_",
+        "HF_",
+        "HUGGINGFACE_",
+        "STRIPE_",
+        "TWILIO_",
+        "SECRET_",
+        "API_KEY_",
+    )
     child_env = {
         k: v for k, v in os.environ.items()
-        if k not in stripped and not k.startswith(prefixes)
+        if k not in secret_stripped and not k.startswith(secret_prefixes)
     }
+    env_root = os.path.join(os.getcwd(), ".orbench", "env")
+    home_dir = os.path.join(env_root, "home")
+    tmp_dir = os.path.join(env_root, "tmp")
+    xdg_config = os.path.join(env_root, "xdg-config")
+    xdg_cache = os.path.join(env_root, "xdg-cache")
+    for d in (home_dir, tmp_dir, xdg_config, xdg_cache):
+        os.makedirs(d, mode=0o700, exist_ok=True)
+    child_env["HOME"] = home_dir
+    child_env["TMPDIR"] = tmp_dir
+    child_env["XDG_CONFIG_HOME"] = xdg_config
+    child_env["XDG_CACHE_HOME"] = xdg_cache
+    for k, v in explicit_env.items():
+        if isinstance(k, str) and isinstance(v, str):
+            if k not in evaluator_stripped and not k.startswith(evaluator_prefixes):
+                child_env[k] = v
     child_env["ORBENCH_IN_AGENT"] = "1"
     proc = subprocess.Popen(
         ["bash", "-c", cmd],
@@ -136,6 +228,10 @@ def _main():
             proc.wait(timeout=1)
         except Exception:
             pass
+        try:
+            os.close(err_fd)
+        except OSError:
+            pass
         raise SystemExit(128 + signum)
 
     signal.signal(signal.SIGTERM, _on_signal)
@@ -149,16 +245,30 @@ def _main():
         except Exception:
             pass
         if timeout_sentinel:
-            sys.stderr.write(f"\n{timeout_sentinel}\n")
-            sys.stderr.flush()
+            os.write(err_fd, f"\n{timeout_sentinel}\n".encode("utf-8"))
+        os.close(err_fd)
         raise SystemExit(124)
-    finally:
+    except BaseException:
         _kill_group(pgid)
         if proc.poll() is None:
             try:
                 proc.wait(timeout=1)
             except Exception:
                 pass
+        try:
+            os.close(err_fd)
+        except OSError:
+            pass
+        raise
+    _kill_group(pgid)
+    if proc.poll() is None:
+        try:
+            proc.wait(timeout=1)
+        except Exception:
+            pass
+    if complete_sentinel:
+        os.write(err_fd, f"\n{complete_sentinel}\n".encode("utf-8"))
+    os.close(err_fd)
     raise SystemExit(rc)
 
 _main()
@@ -187,15 +297,16 @@ def _main():
     out_fd = os.dup(1)
     cwd = os.getcwd()
     cwd_real = os.path.realpath(cwd)
-    stdlib = frozenset(sys.stdlib_module_names)
-    stdlib_paths = tuple(p for p in sys.path if p and os.path.realpath(p) != cwd_real)
+    installed_paths = tuple(p for p in sys.path if p and os.path.realpath(p) != cwd_real)
     pf = importlib.machinery.PathFinder
 
     class _StdlibFirst:
         @staticmethod
         def find_spec(fullname, path, target=None):
-            if path is None and fullname.split(".", 1)[0] in stdlib:
-                return pf.find_spec(fullname, stdlib_paths, target)
+            if path is None:
+                spec = pf.find_spec(fullname, installed_paths, target)
+                if spec is not None:
+                    return spec
             return None
 
     pf_idx = next((i for i, f in enumerate(sys.meta_path) if f is pf), len(sys.meta_path))
@@ -392,12 +503,23 @@ def _parse_python_check(expanded: str) -> tuple[str, str, str, list[str]] | None
 async def _run_check(sb, check: orc.Check, spec: orc.Spec) -> tuple[bool, str]:
     expanded = orc.expand(check.cmd, spec)
     parsed = _parse_python_check(expanded)
-    env = {"PYTHONSAFEPATH": "1", "PYTHONNOUSERSITE": "1"}
+    env = {
+        "PYTHONSAFEPATH": "1",
+        "PYTHONNOUSERSITE": "1",
+        "PYTHONDONTWRITEBYTECODE": "1",
+        "BASH_ENV": "",
+        "ENV": "",
+        "PYTHONPATH": "",
+        "PYTHONSTARTUP": "",
+        "PYTHONINSPECT": "",
+        "LD_PRELOAD": "",
+        "DYLD_INSERT_LIBRARIES": "",
+    }
     if parsed is not None:
         py, mode, target, rest = parsed
         expected_marker = f"{_CHECK_MARKER}{secrets.token_hex(16)}"
         r = await sb.exec(
-            [py, "-I", "-c", _PYTHON_CHECK_HARNESS, mode, target, *rest],
+            [py, "-I", "-B", "--check-hash-based-pycs", "always", "-c", _PYTHON_CHECK_HARNESS, mode, target, *rest],
             input=expected_marker + "\n",
             timeout=check.timeout_s,
             env=env,
@@ -463,8 +585,163 @@ def _strict_json_loads(data: bytes | str):
     )
 
 
+def _is_hex64(value) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in _HEX64_CHARS for ch in value)
+
+
 def _raise_walk_error(exc: OSError) -> None:
+    if isinstance(exc, PermissionError) or exc.errno in (errno.EACCES, errno.EPERM):
+        raise ValueError(f"Refusing to deliver unreadable sandbox entry: {exc.filename}") from exc
     raise exc
+
+
+def _make_tree_cleanable(root: Path) -> None:
+    """Restore owner rwx on non-symlink directories so sandbox cleanup survives chmod 000."""
+    try:
+        st = os.lstat(root)
+    except OSError:
+        return
+    if not stat.S_ISDIR(st.st_mode):
+        return
+    stack = [root]
+    while stack:
+        cur = stack.pop()
+        try:
+            st = os.lstat(cur)
+        except OSError:
+            continue
+        if not stat.S_ISDIR(st.st_mode):
+            continue
+        if (stat.S_IMODE(st.st_mode) & 0o700) != 0o700:
+            try:
+                os.chmod(cur, stat.S_IMODE(st.st_mode) | 0o700)
+            except OSError:
+                continue
+        try:
+            with os.scandir(cur) as entries:
+                for entry in entries:
+                    try:
+                        est = os.lstat(entry.path)
+                    except OSError:
+                        continue
+                    if stat.S_ISDIR(est.st_mode):
+                        stack.append(Path(entry.path))
+        except OSError:
+            continue
+
+
+def _walk_sandbox_entries(
+    src_root: Path,
+    *,
+    max_entries: int = _MAX_DELIVERY_ENTRIES,
+) -> tuple[list[tuple[str, ...]], list[tuple[tuple[str, ...], str]]]:
+    rel_dirs: list[tuple[str, ...]] = []
+    rel_files: list[tuple[tuple[str, ...], str]] = []
+    entries = 0
+    for dirpath, dirs, files in os.walk(src_root, followlinks=False, onerror=_raise_walk_error):
+        rel_dir = Path(dirpath).relative_to(src_root)
+        dir_parts = () if rel_dir == Path(".") else rel_dir.parts
+        if dir_parts:
+            rel_dirs.append(dir_parts)
+        kept_dirs = []
+        for d in sorted(dirs):
+            if d in _IGNORED_DELIVERY:
+                continue
+            entries += 1
+            if entries > max_entries:
+                raise ValueError(f"Refusing to deliver sandbox exceeding {max_entries} entries")
+            full = Path(dirpath) / d
+            if full.is_symlink():
+                raise ValueError(f"Refusing to deliver symlink from sandbox: {full.relative_to(src_root)}")
+            st = os.lstat(full)
+            if not stat.S_ISDIR(st.st_mode):
+                raise ValueError(f"Refusing to deliver non-directory entry from sandbox: {full.relative_to(src_root)}")
+            kept_dirs.append(d)
+        dirs[:] = kept_dirs
+        for f in sorted(files):
+            if f in _IGNORED_DELIVERY:
+                continue
+            entries += 1
+            if entries > max_entries:
+                raise ValueError(f"Refusing to deliver sandbox exceeding {max_entries} entries")
+            full = Path(dirpath) / f
+            if full.is_symlink():
+                raise ValueError(f"Refusing to deliver symlink from sandbox: {full.relative_to(src_root)}")
+            st = os.lstat(full)
+            if not stat.S_ISREG(st.st_mode):
+                raise ValueError(f"Refusing to deliver non-regular file from sandbox: {full.relative_to(src_root)}")
+            if st.st_nlink != 1:
+                raise ValueError(f"Refusing to deliver hardlinked file from sandbox: {full.relative_to(src_root)}")
+            rel_files.append((dir_parts, f))
+    return rel_dirs, rel_files
+
+
+def _snapshot_sandbox(
+    here: str,
+    *,
+    max_file_bytes: int = _MAX_DELIVERY_FILE_BYTES,
+    max_total_bytes: int = _MAX_DELIVERY_TOTAL_BYTES,
+    max_entries: int = _MAX_DELIVERY_ENTRIES,
+) -> dict[str, tuple[int, str]]:
+    src_root = Path(here)
+    if src_root.is_symlink():
+        raise ValueError(f"Refusing to deliver from symlinked sandbox root: {here}")
+    nofollow = getattr(os, "O_NOFOLLOW", 0)
+    dir_flags = os.O_RDONLY | os.O_DIRECTORY | nofollow
+    read_flags = os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0)
+    try:
+        src_root_fd = os.open(src_root, dir_flags)
+    except OSError as exc:
+        if exc.errno in (errno.ELOOP, errno.ENOTDIR):
+            raise ValueError(f"Refusing to deliver from symlinked or non-directory sandbox root: {here}") from exc
+        if exc.errno in (errno.EACCES, errno.EPERM):
+            raise ValueError(f"Refusing to deliver unreadable sandbox root: {here}") from exc
+        raise
+    try:
+        _, rel_files = _walk_sandbox_entries(src_root, max_entries=max_entries)
+        snapshot: dict[str, tuple[int, str]] = {}
+        total_bytes = 0
+        for dir_parts, filename in rel_files:
+            rel_posix = "/".join((*dir_parts, filename))
+            src_dir_fd = _open_dir_chain(src_root_fd, dir_parts, create=False, label="sandbox")
+            src_fd = -1
+            try:
+                try:
+                    src_fd = os.open(filename, read_flags, dir_fd=src_dir_fd)
+                except OSError as exc:
+                    if exc.errno == errno.ELOOP:
+                        raise ValueError(f"Refusing to deliver symlink from sandbox: {rel_posix}") from exc
+                    if exc.errno in (errno.EACCES, errno.EPERM):
+                        raise ValueError(f"Refusing to deliver unreadable sandbox file: {rel_posix}") from exc
+                    raise
+                st = os.fstat(src_fd)
+                if not stat.S_ISREG(st.st_mode):
+                    raise ValueError(f"Refusing to deliver non-regular file from sandbox: {rel_posix}")
+                if st.st_nlink != 1:
+                    raise ValueError(f"Refusing to deliver hardlinked file from sandbox: {rel_posix}")
+                if st.st_size > max_file_bytes:
+                    raise ValueError(f"Refusing to deliver file exceeding {max_file_bytes} bytes: {rel_posix}")
+                digest = hashlib.sha256()
+                file_bytes = 0
+                while True:
+                    chunk = os.read(src_fd, 65536)
+                    if not chunk:
+                        break
+                    file_bytes += len(chunk)
+                    total_bytes += len(chunk)
+                    if file_bytes > max_file_bytes:
+                        raise ValueError(f"Refusing to deliver file exceeding {max_file_bytes} bytes: {rel_posix}")
+                    if total_bytes > max_total_bytes:
+                        raise ValueError(f"Refusing to deliver sandbox exceeding {max_total_bytes} total bytes")
+                    digest.update(chunk)
+                snapshot[rel_posix] = (file_bytes, digest.hexdigest())
+            finally:
+                if src_fd >= 0:
+                    os.close(src_fd)
+                os.close(src_dir_fd)
+        return snapshot
+    finally:
+        os.close(src_root_fd)
 
 
 def _open_dir_chain(root_fd: int, rel_parts: tuple[str, ...], *, create: bool, label: str) -> int:
@@ -486,6 +763,8 @@ def _open_dir_chain(root_fd: int, rel_parts: tuple[str, ...], *, create: bool, l
                     raise ValueError(
                         f"Refusing to deliver through symlink or non-directory in {label}: {seg}"
                     ) from exc
+                if exc.errno in (errno.EACCES, errno.EPERM):
+                    raise ValueError(f"Refusing to deliver unreadable directory in {label}: {seg}") from exc
                 raise
             old_fd = cur_fd
             cur_fd = next_fd
@@ -502,6 +781,8 @@ def _deliver_sandbox(
     *,
     max_file_bytes: int = _MAX_DELIVERY_FILE_BYTES,
     max_total_bytes: int = _MAX_DELIVERY_TOTAL_BYTES,
+    max_entries: int = _MAX_DELIVERY_ENTRIES,
+    expected_snapshot: dict[str, tuple[int, str]] | None = None,
 ) -> None:
     src_root = Path(here)
     dst_root = Path(deliver_to)
@@ -513,47 +794,26 @@ def _deliver_sandbox(
     nofollow = getattr(os, "O_NOFOLLOW", 0)
     dir_flags = os.O_RDONLY | os.O_DIRECTORY | nofollow
     read_flags = os.O_RDONLY | nofollow | getattr(os, "O_NONBLOCK", 0)
-    write_flags = os.O_WRONLY | os.O_CREAT | os.O_TRUNC | nofollow
+    temp_write_flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | nofollow
 
     try:
         src_root_fd = os.open(src_root, dir_flags)
     except OSError as exc:
         if exc.errno in (errno.ELOOP, errno.ENOTDIR):
             raise ValueError(f"Refusing to deliver from symlinked or non-directory sandbox root: {here}") from exc
+        if exc.errno in (errno.EACCES, errno.EPERM):
+            raise ValueError(f"Refusing to deliver unreadable sandbox root: {here}") from exc
         raise
 
     dst_root_fd = -1
+    staged: list[tuple[tuple[str, ...], str, str]] = []
     try:
         # Pre-validate the full sandbox tree before writing anything to dst_root.
-        rel_dirs: list[tuple[str, ...]] = []
-        rel_files: list[tuple[tuple[str, ...], str]] = []
-        for dirpath, dirs, files in os.walk(src_root, followlinks=False, onerror=_raise_walk_error):
-            rel_dir = Path(dirpath).relative_to(src_root)
-            dir_parts = () if rel_dir == Path(".") else rel_dir.parts
-            if dir_parts:
-                rel_dirs.append(dir_parts)
-            kept_dirs = []
-            for d in sorted(dirs):
-                if d in _IGNORED_DELIVERY:
-                    continue
-                full = Path(dirpath) / d
-                if full.is_symlink():
-                    raise ValueError(f"Refusing to deliver symlink from sandbox: {full.relative_to(src_root)}")
-                st = os.lstat(full)
-                if not stat.S_ISDIR(st.st_mode):
-                    raise ValueError(f"Refusing to deliver non-directory entry from sandbox: {full.relative_to(src_root)}")
-                kept_dirs.append(d)
-            dirs[:] = kept_dirs
-            for f in sorted(files):
-                if f in _IGNORED_DELIVERY:
-                    continue
-                full = Path(dirpath) / f
-                if full.is_symlink():
-                    raise ValueError(f"Refusing to deliver symlink from sandbox: {full.relative_to(src_root)}")
-                st = os.lstat(full)
-                if not stat.S_ISREG(st.st_mode):
-                    raise ValueError(f"Refusing to deliver non-regular file from sandbox: {full.relative_to(src_root)}")
-                rel_files.append((dir_parts, f))
+        rel_dirs, rel_files = _walk_sandbox_entries(src_root, max_entries=max_entries)
+        if expected_snapshot is not None:
+            current_paths = {"/".join((*dir_parts, filename)) for dir_parts, filename in rel_files}
+            if current_paths != set(expected_snapshot.keys()):
+                raise ValueError("Refusing to deliver sandbox mutated after verification")
 
         if dst_root.is_symlink():
             raise ValueError(f"Refusing to deliver to symlinked target: {deliver_to}")
@@ -579,34 +839,52 @@ def _deliver_sandbox(
 
         total_bytes = 0
         for dir_parts, filename in rel_files:
+            rel_posix = "/".join((*dir_parts, filename))
             src_dir_fd = _open_dir_chain(src_root_fd, dir_parts, create=False, label="sandbox")
             dst_dir_fd = -1
             src_fd = -1
             dst_fd = -1
+            tmp_name: str | None = None
             try:
                 dst_dir_fd = _open_dir_chain(dst_root_fd, dir_parts, create=True, label="delivery target")
+                try:
+                    existing = os.lstat(filename, dir_fd=dst_dir_fd)
+                except FileNotFoundError:
+                    existing = None
+                if existing is not None:
+                    if stat.S_ISLNK(existing.st_mode):
+                        raise ValueError(f"Refusing to overwrite symlink in delivery target: {rel_posix}")
+                    if not stat.S_ISREG(existing.st_mode):
+                        raise ValueError(f"Refusing to deliver to non-regular target file: {rel_posix}")
                 try:
                     src_fd = os.open(filename, read_flags, dir_fd=src_dir_fd)
                 except OSError as exc:
                     if exc.errno == errno.ELOOP:
-                        raise ValueError(f"Refusing to deliver symlink from sandbox: {filename}") from exc
+                        raise ValueError(f"Refusing to deliver symlink from sandbox: {rel_posix}") from exc
+                    if exc.errno in (errno.EACCES, errno.EPERM):
+                        raise ValueError(f"Refusing to deliver unreadable sandbox file: {rel_posix}") from exc
                     raise
                 st = os.fstat(src_fd)
                 if not stat.S_ISREG(st.st_mode):
-                    raise ValueError(f"Refusing to deliver non-regular file from sandbox: {filename}")
+                    raise ValueError(f"Refusing to deliver non-regular file from sandbox: {rel_posix}")
+                if st.st_nlink != 1:
+                    raise ValueError(f"Refusing to deliver hardlinked file from sandbox: {rel_posix}")
                 if st.st_size > max_file_bytes:
-                    raise ValueError(f"Refusing to deliver file exceeding {max_file_bytes} bytes: {filename}")
-                mode = stat.S_IMODE(st.st_mode) or 0o644
-                try:
-                    dst_fd = os.open(filename, write_flags, mode, dir_fd=dst_dir_fd)
-                except OSError as exc:
-                    if exc.errno == errno.ELOOP:
-                        raise ValueError(f"Refusing to overwrite symlink in delivery target: {filename}") from exc
-                    raise
-                dst_st = os.fstat(dst_fd)
-                if not stat.S_ISREG(dst_st.st_mode):
-                    raise ValueError(f"Refusing to deliver to non-regular target file: {filename}")
+                    raise ValueError(f"Refusing to deliver file exceeding {max_file_bytes} bytes: {rel_posix}")
+                safe_mode = (stat.S_IMODE(st.st_mode) & 0o755) | 0o600
+                for _ in range(16):
+                    candidate = f".orbench-deliver-{secrets.token_hex(8)}.tmp"
+                    try:
+                        dst_fd = os.open(candidate, temp_write_flags, 0o600, dir_fd=dst_dir_fd)
+                        tmp_name = candidate
+                        break
+                    except FileExistsError:
+                        continue
+                if tmp_name is None or dst_fd < 0:
+                    raise ValueError(f"Failed to allocate temporary delivery file for {rel_posix}")
+                staged.append((dir_parts, tmp_name, filename))
                 file_bytes = 0
+                digest = hashlib.sha256()
                 while True:
                     chunk = os.read(src_fd, 65536)
                     if not chunk:
@@ -614,15 +892,19 @@ def _deliver_sandbox(
                     file_bytes += len(chunk)
                     total_bytes += len(chunk)
                     if file_bytes > max_file_bytes:
-                        raise ValueError(f"Refusing to deliver file exceeding {max_file_bytes} bytes: {filename}")
+                        raise ValueError(f"Refusing to deliver file exceeding {max_file_bytes} bytes: {rel_posix}")
                     if total_bytes > max_total_bytes:
                         raise ValueError(
                             f"Refusing to deliver sandbox exceeding {max_total_bytes} total bytes"
                         )
+                    digest.update(chunk)
                     view = memoryview(chunk)
                     while view:
                         written = os.write(dst_fd, view)
                         view = view[written:]
+                os.fchmod(dst_fd, safe_mode)
+                if expected_snapshot is not None and (file_bytes, digest.hexdigest()) != expected_snapshot.get(rel_posix):
+                    raise ValueError(f"Refusing to deliver sandbox mutated after verification: {rel_posix}")
             finally:
                 if dst_fd >= 0:
                     os.close(dst_fd)
@@ -631,8 +913,47 @@ def _deliver_sandbox(
                 if dst_dir_fd >= 0:
                     os.close(dst_dir_fd)
                 os.close(src_dir_fd)
+
+        if expected_snapshot is not None:
+            after_copy = _snapshot_sandbox(
+                here,
+                max_file_bytes=max_file_bytes,
+                max_total_bytes=max_total_bytes,
+                max_entries=max_entries,
+            )
+            if after_copy != expected_snapshot:
+                raise ValueError("Refusing to deliver sandbox mutated during delivery")
+
+        # Atomically replace every staged temp file into place via dir_fd.
+        committed = 0
+        for dir_parts, tmp_name, filename in staged:
+            dst_dir_fd = _open_dir_chain(dst_root_fd, dir_parts, create=False, label="delivery target")
+            try:
+                try:
+                    existing = os.lstat(filename, dir_fd=dst_dir_fd)
+                except FileNotFoundError:
+                    existing = None
+                if existing is not None:
+                    if stat.S_ISLNK(existing.st_mode):
+                        raise ValueError(f"Refusing to overwrite symlink in delivery target: {filename}")
+                    if not stat.S_ISREG(existing.st_mode):
+                        raise ValueError(f"Refusing to deliver to non-regular target file: {filename}")
+                os.replace(tmp_name, filename, src_dir_fd=dst_dir_fd, dst_dir_fd=dst_dir_fd)
+                committed += 1
+            finally:
+                os.close(dst_dir_fd)
+        staged = staged[committed:]
     finally:
         if dst_root_fd >= 0:
+            for dir_parts, tmp_name, _ in staged:
+                try:
+                    dfd = _open_dir_chain(dst_root_fd, dir_parts, create=False, label="delivery target")
+                    try:
+                        os.unlink(tmp_name, dir_fd=dfd)
+                    finally:
+                        os.close(dfd)
+                except OSError:
+                    pass
             os.close(dst_root_fd)
         os.close(src_root_fd)
 
@@ -667,10 +988,16 @@ def shell_agent(agent: orc.Agent, spec: orc.Spec | None, tier: str):
             cmd = f"nice -n 10 bash -c {shlex.quote(cmd)}"
         timeout_s = max(1, math.ceil(spec_.timeout_min * 60))
         timeout_sentinel = f"{_AGENT_TIMEOUT_MARKER}{secrets.token_hex(16)}"
+        complete_sentinel = f"{_AGENT_COMPLETE_MARKER}{secrets.token_hex(16)}"
+        explicit_env = dict(getattr(agent, "env", None) or {})
+        wrapper_input = (
+            f"{timeout_sentinel}\n{complete_sentinel}\n"
+            f"{json.dumps(explicit_env, allow_nan=False)}\n"
+        )
         try:
             res = await sb.exec(
                 ["python3", "-I", "-c", _AGENT_PGID_WRAPPER, str(timeout_s), cmd],
-                input=timeout_sentinel + "\n",
+                input=wrapper_input,
                 timeout=timeout_s + 5,
                 env={"ORBENCH_IN_AGENT": "1"},
             )
@@ -679,14 +1006,23 @@ def shell_agent(agent: orc.Agent, spec: orc.Spec | None, tier: str):
             state.metadata["agent_exit"] = None
             state.metadata["agent_output"] = ""
             return state
-        if timeout_sentinel in res.stderr.splitlines():
+        stderr_lines = res.stderr.splitlines()
+        if timeout_sentinel in stderr_lines:
             state.metadata["agent_status"] = "timeout"
             state.metadata["agent_exit"] = None
             state.metadata["agent_output"] = ""
             return state
+        clean_stderr = "\n".join(
+            line for line in stderr_lines if line not in (timeout_sentinel, complete_sentinel)
+        )
+        if complete_sentinel not in stderr_lines:
+            state.metadata["agent_status"] = "agent_error"
+            state.metadata["agent_exit"] = res.returncode
+            state.metadata["agent_output"] = (res.stdout + clean_stderr)[-4000:]
+            return state
         state.metadata["agent_status"] = "completed"
         state.metadata["agent_exit"] = res.returncode
-        state.metadata["agent_output"] = (res.stdout + res.stderr)[-4000:]
+        state.metadata["agent_output"] = (res.stdout + clean_stderr)[-4000:]
         return state
 
     return solve
@@ -705,33 +1041,70 @@ def spec_checks(spec: orc.Spec | None, deliver_to: str | None):
                 explanation="agent timed out",
                 metadata={"verdict": "fail", "reason": "agent_timeout", "checks": []},
             )
+        if state.metadata.get("agent_status") == "agent_error":  # wrapper terminated without completion sentinel
+            return Score(
+                value=INCORRECT,
+                explanation="agent wrapper terminated abnormally",
+                metadata={"verdict": "fail", "reason": "agent_error", "checks": []},
+            )
         sb = sandbox()
-        results = []
-        for c in spec_.checks:  # stop at the first failed check
-            if spec_.protect:
-                await _restore_protected(sb, spec_)
-            try:
-                passed_check, output = await _run_check(sb, c, spec_)
-            except TimeoutError:
-                passed_check, output = False, "check timed out"
-            results.append({
-                "name": c.name, "level": c.level, "withheld": c.withheld,
-                "passed": passed_check, "output": output[-1500:],
-            })
-            if not passed_check:
-                break  # a failed check stops the attempt early
-        if task_identity(spec_) != state.metadata["fixture_sha256"]:
-            raise ValueError("Task fixture changed during verification")
-        passed = len(results) == len(spec_.checks) and all(x["passed"] for x in results)
-        if passed and deliver_to:
+        here = ""
+        try:
             here = (await sb.exec(["pwd"])).stdout.strip()
-            _deliver_sandbox(here, deliver_to)
-        failed = next((x["name"] for x in results if not x["passed"]), None)
-        return Score(
-            value=CORRECT if passed else INCORRECT,
-            explanation="all checks passed" if passed else f"failed: {failed}",
-            metadata={"verdict": "pass" if passed else "fail", "checks": results},
-        )
+        except Exception:
+            here = ""
+        results = []
+        pre_snapshot: dict[str, tuple[int, str]] | None = None
+        pre_snapshot_err: str | None = None
+        try:
+            if deliver_to and here:
+                if spec_.protect:
+                    await _restore_protected(sb, spec_)
+                try:
+                    pre_snapshot = _snapshot_sandbox(here)
+                except (ValueError, PermissionError, OSError) as exc:
+                    pre_snapshot_err = str(exc)
+            for c in spec_.checks:  # stop at the first failed check
+                if spec_.protect:
+                    await _restore_protected(sb, spec_)
+                try:
+                    passed_check, output = await _run_check(sb, c, spec_)
+                except TimeoutError:
+                    passed_check, output = False, "check timed out"
+                results.append({
+                    "name": c.name, "level": c.level, "withheld": c.withheld,
+                    "passed": passed_check, "output": output[-1500:],
+                })
+                if not passed_check:
+                    break  # a failed check stops the attempt early
+            if task_identity(spec_) != state.metadata["fixture_sha256"]:
+                raise ValueError("Task fixture changed during verification")
+            passed = len(results) == len(spec_.checks) and all(x["passed"] for x in results)
+            if passed and deliver_to:
+                if not here:
+                    here = (await sb.exec(["pwd"])).stdout.strip()
+                try:
+                    if pre_snapshot_err is not None:
+                        raise ValueError(pre_snapshot_err)
+                    post_snapshot = _snapshot_sandbox(here)
+                    if pre_snapshot is not None and post_snapshot != pre_snapshot:
+                        raise ValueError("Refusing to deliver sandbox mutated during verification")
+                    _deliver_sandbox(here, deliver_to, expected_snapshot=post_snapshot)
+                except (ValueError, PermissionError, OSError) as exc:
+                    return Score(
+                        value=INCORRECT,
+                        explanation=f"delivery failed: {exc}",
+                        metadata={"verdict": "fail", "reason": "delivery_failed", "checks": results},
+                    )
+            failed = next((x["name"] for x in results if not x["passed"]), None)
+            return Score(
+                value=CORRECT if passed else INCORRECT,
+                explanation="all checks passed" if passed else f"failed: {failed}",
+                metadata={"verdict": "pass" if passed else "fail", "checks": results},
+            )
+        finally:
+            if here:
+                _make_tree_cleanable(Path(here))
 
     return score
 
@@ -763,8 +1136,16 @@ def suite(tasks: str, agent: str, tier: str = "standard", manifest: str = "", sp
         frozen = _strict_json_loads(_read_regular_file(Path(manifest))[0])
         if not isinstance(frozen, dict) or "seed" not in frozen or "tasks" not in frozen:
             raise ValueError("Invalid corpus manifest JSON")
+        if type(frozen["seed"]) is not int:
+            raise ValueError("Corpus manifest seed must be an integer")
+        if not isinstance(frozen["tasks"], list):
+            raise ValueError("Corpus manifest tasks must be a list")
         if frozen != build_manifest(root, frozen["seed"]):
             raise ValueError("Corpus manifest drift; review fixtures and split before running")
+        for row in frozen["tasks"]:
+            if (not isinstance(row, dict) or not _is_hex64(row.get("group_sha256"))
+                    or not _is_hex64(row.get("fixture_sha256"))):
+                raise ValueError("Invalid task digest in corpus manifest")
         assigned = {row["task_id"]: row for row in frozen["tasks"] if row["split"] == split}
         manifest_hash = hashlib.sha256(json.dumps(frozen, sort_keys=True, allow_nan=False).encode()).hexdigest()
         qualification_hash = None

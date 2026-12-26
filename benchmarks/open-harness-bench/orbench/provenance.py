@@ -81,6 +81,27 @@ def task_identity(spec):
     parts = [("spec.toml", spec_bytes)]
     for label, root in (("work", spec.workdir), ("checks", checks_root)):
         parts.extend((f"{label}/{name}", data) for name, data in tree(root))
+    spec_dir = spec.path.parent
+    spec_resolved = spec.path.resolve()
+    work_resolved = spec.workdir.resolve()
+    if work_resolved != spec_dir.resolve():
+        checks_resolved = checks_root.resolve() if checks_root.exists() else None
+        for child in sorted(spec_dir.iterdir(), key=lambda p: p.name):
+            if child.name in {".git", "__pycache__"} or child == spec.path:
+                continue
+            if child.is_symlink():
+                raise ValueError(f"Fixture symlinks are not supported: {child.name}")
+            child_resolved = child.resolve()
+            if child_resolved == spec_resolved or child_resolved == work_resolved or (
+                checks_resolved is not None and child_resolved == checks_resolved
+            ):
+                continue
+            if child.is_file():
+                data, st_mode = _read_regular_file(child)
+                mode = b"x" if st_mode & 0o111 else b"-"
+                parts.append((f"spec_dir/{child.name}", mode + data))
+            elif not child.is_dir():
+                raise ValueError(f"Fixture entry must be a regular file or directory: {child.name}")
     return fingerprint(parts)
 
 
@@ -91,9 +112,12 @@ def experiment_metadata(spec, agent, tier):
     runner = (
         "orbench_eval.py",
         "orbench/core.py",
+        "orbench/harness_layers.py",
         "orbench/provenance.py",
         "tools/corpus_manifest.py",
+        "tools/judge.py",
         "tools/qualify_corpus.py",
+        "tools/verify.py",
     )
     return {
         "task_type": spec.type,

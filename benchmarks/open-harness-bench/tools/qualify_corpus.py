@@ -34,6 +34,11 @@ from tools.gen_tasks import make
 
 _MAX_ARROW_BYTES = 256 * 1024 * 1024
 _CHECK_FSIZE_BLOCKS = 4096  # 4 MiB in bash 1024-byte blocks
+_HEX64_CHARS = frozenset("0123456789abcdef")
+
+
+def _is_hex64(value) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in _HEX64_CHARS for ch in value)
 
 
 def digest(data: bytes) -> str:
@@ -223,7 +228,7 @@ def qualify(path, refs, timeout=30, external=None, corpus=None):
     origin = None
     external_row = (external or {}).get(taskid)
     if external_row is not None:
-        if external_row["fixture_sha256"] != fixture:
+        if not _is_hex64(external_row["fixture_sha256"]) or external_row["fixture_sha256"] != fixture:
             raise ValueError("external reference fixture digest mismatch: " + taskid)
         reference = external_row["solution_py"]
         origin = "evaluator-supplied-local-reference"
@@ -299,27 +304,65 @@ def qualified_task_ids(frozen_manifest, qualification):
 
     This guards against incomplete/corrupted reports, not malicious report authors.
     """
+    if not isinstance(frozen_manifest, dict) or not isinstance(qualification, dict):
+        raise ValueError("manifest and qualification report must be mappings")
+    if type(qualification.get("schema_version")) is not int or qualification.get("schema_version") != 1:
+        raise ValueError("qualification report must declare schema_version 1")
     if qualification.get("scope") != "public-regression-fixture-consistency; not private holdout or secure isolation":
         raise ValueError("qualification must describe public regression fixtures")
-    if qualification.get("qualification_code_sha256") != digest(Path(__file__).read_bytes()):
+    code_sha = qualification.get("qualification_code_sha256")
+    if not _is_hex64(code_sha) or code_sha != digest(Path(__file__).read_bytes()):
         raise ValueError("qualification tool version has drifted; regenerate report")
-    rows = qualification.get("rows", [])
-    expected = {row["task_id"]: row["fixture_sha256"] for row in frozen_manifest["tasks"]}
-    actual = {row["task_id"]: row["fixture_sha256"] for row in rows}
-    if len(rows) != len(actual) or expected != actual or qualification.get("task_count") != len(expected):
+    manifest_tasks = frozen_manifest.get("tasks")
+    rows = qualification.get("rows")
+    if not isinstance(manifest_tasks, list) or not isinstance(rows, list):
+        raise ValueError("manifest tasks and qualification rows must be lists")
+    expected = {}
+    for row in manifest_tasks:
+        if not isinstance(row, dict) or not isinstance(row.get("task_id"), str) or not _is_hex64(row.get("fixture_sha256")):
+            raise ValueError("invalid task entry in frozen manifest")
+        expected[row["task_id"]] = row["fixture_sha256"]
+    actual = {}
+    for row in rows:
+        if (not isinstance(row, dict) or not isinstance(row.get("task_id"), str)
+                or not _is_hex64(row.get("fixture_sha256")) or not isinstance(row.get("status"), str)):
+            raise ValueError("invalid task row in qualification report")
+        actual[row["task_id"]] = row["fixture_sha256"]
+    task_count = qualification.get("task_count")
+    if (type(task_count) is not int or len(rows) != len(actual)
+            or expected != actual or task_count != len(expected)):
         raise ValueError("qualification report does not cover the frozen fixture manifest exactly")
-    if dict(Counter(row["status"] for row in rows)) != qualification.get("counts"):
+    counts = qualification.get("counts")
+    if (not isinstance(counts, dict)
+            or any(not isinstance(k, str) or type(v) is not int or v < 0 for k, v in counts.items())
+            or dict(Counter(row["status"] for row in rows)) != counts):
         raise ValueError("qualification counts differ from task statuses")
     qualified = set()
     for row in rows:
-        stub, ref = row["stub_checks"], row["reference_checks"]
+        stub, ref = row.get("stub_checks"), row.get("reference_checks")
+        if not isinstance(stub, list) or not stub:
+            raise ValueError("invalid stub_checks in qualification report: " + row["task_id"])
+        if ref is not None and not isinstance(ref, list):
+            raise ValueError("invalid reference_checks in qualification report: " + row["task_id"])
+        for check_row in stub + (ref or []):
+            if (not isinstance(check_row, dict)
+                    or not isinstance(check_row.get("name"), str)
+                    or type(check_row.get("withheld")) is not bool
+                    or not isinstance(check_row.get("status"), str)):
+                raise ValueError("invalid check evidence in qualification report: " + row["task_id"])
         hidden_rejection = any(v["withheld"] and v["status"] == "reject" for v in stub)
         ref_pass = bool(ref) and all(v["status"] == "pass" for v in ref)
         same_checks = bool(ref) and [(v["name"], v["withheld"]) for v in stub] == [(v["name"], v["withheld"]) for v in ref]
         no_errors = all(v["status"] in {"pass", "reject"} for v in stub + (ref or []))
         if row["status"] == "reference-validated":
-            if not all((hidden_rejection, ref_pass, same_checks, no_errors,
-                        row["reference_sha256"], row["reference_origin"])):
+            if not all((
+                hidden_rejection,
+                ref_pass,
+                same_checks,
+                no_errors,
+                _is_hex64(row.get("reference_sha256")),
+                isinstance(row.get("reference_origin"), str) and bool(row["reference_origin"].strip()),
+            )):
                 raise ValueError("reference-validated status lacks sufficient evidence: " + row["task_id"])
             qualified.add(row["task_id"])
     return qualified

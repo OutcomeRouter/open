@@ -26,14 +26,16 @@ from __future__ import annotations
 
 import errno
 import hashlib
+import math
 import os
 import re
 import stat
 from pathlib import Path
 
-__all__ = ["LayerError", "load_layer_manifest", "resolve_layers"]
+__all__ = ["LayerError", "MAX_ARTIFACT_BYTES", "MAX_TOTAL_ARTIFACT_BYTES", "load_layer_manifest", "resolve_layers"]
 
 MAX_ARTIFACT_BYTES = 50 * 1024 * 1024
+MAX_TOTAL_ARTIFACT_BYTES = 200 * 1024 * 1024
 
 _LAYER_KEYS = {"kind", "artifact", "digest", "base_model"}
 _BASE_MODEL_KEYS = {"id", "revision"}
@@ -206,7 +208,10 @@ def load_layer_manifest(source):
     import yaml  # lazy: only manifest loading needs PyYAML
 
     class _StrictLoader(yaml.SafeLoader):
-        pass
+        def compose_node(self, parent, index):
+            if self.check_event(yaml.AliasEvent):
+                raise LayerError("YAML aliases are not allowed in harness manifests")
+            return super().compose_node(parent, index)
 
     def _construct_mapping(loader, node, deep=False):
         seen = set()
@@ -221,8 +226,17 @@ def load_layer_manifest(source):
             seen.add(key)
         return yaml.SafeLoader.construct_mapping(loader, node, deep=True)
 
+    def _construct_float(loader, node):
+        value = yaml.SafeLoader.construct_yaml_float(loader, node)
+        if not math.isfinite(value):
+            raise LayerError(f"non-finite YAML float is not allowed: {node.value!r}")
+        return value
+
     _StrictLoader.add_constructor(
         yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _construct_mapping
+    )
+    _StrictLoader.add_constructor(
+        "tag:yaml.org,2002:float", _construct_float
     )
     try:
         data = yaml.load(source, Loader=_StrictLoader)
@@ -235,7 +249,7 @@ def load_layer_manifest(source):
     return data
 
 
-def resolve_layers(manifest_dir, layers, bindings, *, actor_models=None):
+def resolve_layers(manifest_dir, layers, bindings, *, actor_models=None, max_total_bytes=MAX_TOTAL_ARTIFACT_BYTES):
     """Return ``(artifacts, locked_bindings)``.
 
     ``artifacts`` maps layer name -> ``{"kind", "digest", "size", "bytes"}``
@@ -254,13 +268,28 @@ def resolve_layers(manifest_dir, layers, bindings, *, actor_models=None):
         raise LayerError("layers must be a mapping")
     if not isinstance(bindings, dict):
         raise LayerError("bindings must be a mapping")
+    if type(max_total_bytes) is not int or max_total_bytes < 0:
+        raise LayerError("max_total_bytes must be a non-negative integer")
     checked_actors = None if actor_models is None else _check_actor_models(actor_models)
     base = Path(manifest_dir)
 
     artifacts: dict[str, dict] = {}
+    total_bytes = 0
     for name, definition in layers.items():
         kind, rel, expected, base_model = _check_layer(name, definition)
-        data = _read_artifact(base, name, rel)
+        remaining = max_total_bytes - total_bytes
+        if remaining < 0:
+            raise LayerError(f"total artifact bytes exceed {max_total_bytes}")
+        per_limit = min(MAX_ARTIFACT_BYTES, remaining)
+        try:
+            data = _read_artifact(base, name, rel, max_bytes=per_limit)
+        except LayerError as exc:
+            if "exceeds" in str(exc) and remaining < MAX_ARTIFACT_BYTES:
+                raise LayerError(f"total artifact bytes exceed {max_total_bytes}") from exc
+            raise
+        total_bytes += len(data)
+        if total_bytes > max_total_bytes:
+            raise LayerError(f"total artifact bytes exceed {max_total_bytes}")
         actual = hashlib.sha256(data).hexdigest()
         if expected is not None and actual != expected:
             raise LayerError(

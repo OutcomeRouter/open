@@ -11,17 +11,28 @@ import argparse
 import errno
 import json
 import os
+import signal
 import stat
 import subprocess
 import sys
 import tempfile
+import threading
 
 DEFAULT = (
     "CLAUDE_CODE_DISABLE_AUTO_MEMORY=1 claude -p --model haiku "
     "--tools \"\" --disable-slash-commands --strict-mcp-config "
-    "--mcp-config '{\"mcpServers\":{}}'"
+    "--mcp-config '{\"mcpServers\":{}}' "
+    "--setting-sources local --no-session-persistence --permission-mode dontAsk"
 )
 MAX = 60_000
+MAX_TOTAL = 200_000
+MAX_OUTPUT = 1_000_000
+_STRIPPED_ENV_EXACT = frozenset({
+    "OR_VERIFIER_TOKEN",
+    "OR_VERIFIER_ALLOW_LOCALHOST_HTTP",
+    "OR_NOTIFY_CMD",
+})
+_STRIPPED_ENV_PREFIXES = ("OR_VERIFIER_", "OR_NOTIFY_")
 
 
 def _split_workspace_relpath(path: str) -> list[str]:
@@ -60,6 +71,8 @@ def read_regular_text(path: str, max_bytes: int = MAX) -> str:
         st = os.fstat(fd)
         if not stat.S_ISREG(st.st_mode):
             raise OSError(errno.EINVAL, "not a regular file", path)
+        if st.st_nlink != 1:
+            raise ValueError(f"refusing hardlinked artifact: {path}")
         chunks = []
         total = 0
         limit = max_bytes + 1
@@ -106,20 +119,134 @@ def parse_verdict(stdout: str) -> dict | None:
     return None
 
 
+def _kill_process_group(proc: subprocess.Popen) -> None:
+    for sig in (signal.SIGTERM, signal.SIGKILL):
+        try:
+            os.killpg(proc.pid, sig)
+        except (ProcessLookupError, PermissionError):
+            break
+        if sig == signal.SIGTERM:
+            try:
+                proc.wait(timeout=0.5)
+                break
+            except subprocess.TimeoutExpired:
+                pass
+    if proc.poll() is None:
+        try:
+            proc.wait(timeout=2)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _run_judge_command(
+    cmd: str,
+    prompt: str,
+    cwd: str,
+    *,
+    timeout: int = 300,
+    max_output_bytes: int | None = None,
+) -> tuple[int | None, str, bool]:
+    """Run judge command in its own process group with sanitized env and bounded output."""
+    limit = MAX_OUTPUT if max_output_bytes is None else max_output_bytes
+    child_env = {
+        k: v for k, v in os.environ.items()
+        if k not in _STRIPPED_ENV_EXACT and not k.startswith(_STRIPPED_ENV_PREFIXES)
+    }
+    proc = subprocess.Popen(
+        ["bash", "-c", cmd],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        cwd=cwd,
+        env=child_env,
+        start_new_session=True,
+    )
+    stdout_chunks: list[bytes] = []
+    overflow = {"stdout": False, "stderr": False}
+
+    def _write_stdin():
+        try:
+            if proc.stdin is not None:
+                proc.stdin.write(prompt.encode("utf-8"))
+                proc.stdin.flush()
+        except (BrokenPipeError, OSError):
+            pass
+        finally:
+            if proc.stdin is not None:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+
+    def _read_bounded(stream, sink: list[bytes] | None, key: str):
+        total = 0
+        try:
+            while True:
+                chunk = stream.read(65536)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > limit:
+                    overflow[key] = True
+                    _kill_process_group(proc)
+                    break
+                if sink is not None:
+                    sink.append(chunk)
+        except OSError:
+            pass
+        finally:
+            try:
+                stream.close()
+            except OSError:
+                pass
+
+    writer = threading.Thread(target=_write_stdin, daemon=True)
+    out_reader = threading.Thread(target=_read_bounded, args=(proc.stdout, stdout_chunks, "stdout"), daemon=True)
+    err_reader = threading.Thread(target=_read_bounded, args=(proc.stderr, None, "stderr"), daemon=True)
+    writer.start()
+    out_reader.start()
+    err_reader.start()
+    timed_out = False
+    try:
+        proc.wait(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        timed_out = True
+        _kill_process_group(proc)
+    finally:
+        _kill_process_group(proc)
+        writer.join(timeout=2)
+        out_reader.join(timeout=2)
+        err_reader.join(timeout=2)
+    if timed_out:
+        return None, "", False
+    if overflow["stdout"] or overflow["stderr"]:
+        return proc.returncode, "", True
+    return proc.returncode, b"".join(stdout_chunks).decode("utf-8", errors="replace"), False
+
+
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--rubric", required=True)
     ap.add_argument("files", nargs="+")
     a = ap.parse_args(argv)
     parts = []
+    total_bytes = 0
     for f in a.files:
+        remaining = MAX_TOTAL - total_bytes
+        if remaining < 0:
+            print(f"judge: refusing oversized total artifact input exceeding {MAX_TOTAL} bytes")
+            return 1
         try:
-            text = read_regular_text(f, MAX)
+            text = read_regular_text(f, min(MAX, remaining))
         except FileNotFoundError:
             print(f"judge: missing file {f}")
             return 1
         except (OSError, ValueError):
             print(f"judge: refusing unreadable, oversized, or non-regular file {f}")
+            return 1
+        total_bytes += len(text.encode("utf-8"))
+        if total_bytes > MAX_TOTAL:
+            print(f"judge: refusing oversized total artifact input exceeding {MAX_TOTAL} bytes")
             return 1
         parts.append(f"--- {f} ---\n{text}")
     prompt = (
@@ -129,24 +256,23 @@ def main(argv=None) -> int:
         '\n\nReply with only one line of JSON: {"pass": true or false, "reason": "one sentence"}'
     )
     with tempfile.TemporaryDirectory(prefix="ohb-judge-") as clean_cwd:
-        try:
-            r = subprocess.run(
-                ["bash", "-c", os.environ.get("OR_JUDGE_CMD", DEFAULT)],
-                input=prompt,
-                capture_output=True,
-                text=True,
-                timeout=300,
-                cwd=clean_cwd,
-            )
-        except subprocess.TimeoutExpired:
-            print("judge: no verdict (timeout)")
-            return 2
-    if r.returncode != 0:
-        print(f"judge: no verdict (exit {r.returncode})")
+        rc, stdout, overflowed = _run_judge_command(
+            os.environ.get("OR_JUDGE_CMD", DEFAULT),
+            prompt,
+            clean_cwd,
+        )
+    if rc is None:
+        print("judge: no verdict (timeout)")
         return 2
-    v = parse_verdict(r.stdout)
+    if overflowed:
+        print("judge: no verdict (output too large)")
+        return 2
+    if rc != 0:
+        print(f"judge: no verdict (exit {rc})")
+        return 2
+    v = parse_verdict(stdout)
     if v is None:
-        print(f"judge: no verdict (exit {r.returncode})")
+        print(f"judge: no verdict (exit {rc})")
         return 2
     print(f"judge: {'pass' if v['pass'] else 'fail'}: {v.get('reason', '')}")
     return 0 if v["pass"] else 1

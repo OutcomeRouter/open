@@ -7,10 +7,14 @@ import sys
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from orbench.harness_layers import LayerError, load_layer_manifest, resolve_layers
+from orbench.provenance import _read_regular_file
 
 
 def load_lock(path):
-    source = path.read_bytes()
+    try:
+        source, _ = _read_regular_file(Path(path))
+    except ValueError as exc:
+        raise LayerError(str(exc)) from exc
     manifest = load_layer_manifest(source)
     if not isinstance(manifest, dict) or type(manifest.get("version")) is not int or manifest["version"] != 1:
         raise LayerError("harness manifest must declare version 1")
@@ -56,7 +60,7 @@ def main():
             }
     except (LayerError, OSError) as error:
         parser.exit(2, f"{error}\n")
-    print(json.dumps(lock, indent=2))
+    print(json.dumps(lock, indent=2, allow_nan=False))
 
 
 if __name__ == "__main__":

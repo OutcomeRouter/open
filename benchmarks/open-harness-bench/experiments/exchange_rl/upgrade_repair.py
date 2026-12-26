@@ -6,12 +6,16 @@ pinned MLX model snapshots from upgrade_repair.yaml before running.
 import argparse
 from copy import deepcopy
 from difflib import unified_diff
+import errno
 from hashlib import sha256
 import json
 import math
+import os
 from pathlib import Path
+import stat
 import subprocess
 import sys
+import tempfile
 from tempfile import TemporaryDirectory
 
 import yaml
@@ -19,13 +23,14 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from orbench.harness_layers import load_layer_manifest
 
-from model_skill_ablation import load_config, mlx_worker, run_episode
+from model_skill_ablation import ACTION_FILTERS, load_config, mlx_worker, run_episode
 from environment import score
 from exchange_fixture import SCENARIO_FIELDS
 from upgrade_gepa import optimize_skill
 from verify_upgrade_trace import verify_trace
 
 HERE = Path(__file__).resolve().parent
+MAX_REPORT_BYTES = 50 * 1024 * 1024
 EDITS = {
     "accept_action_label": {"action_decoder": "label"},
     "remove_receipt_skill": {"receipt_skill": False},
@@ -89,17 +94,23 @@ def rank(rows):
 
 
 def claude(prompt, *, edit_choices=None, usage_log=None):
-    cmd = ["claude", "-p", "--model", "haiku", "--tools", "", "--output-format", "json"]
+    cmd = [
+        "claude", "-p", "--model", "haiku", "--tools", "",
+        "--strict-mcp-config", "--mcp-config", '{"mcpServers":{}}',
+        "--disable-slash-commands", "--setting-sources", "local",
+        "--no-session-persistence", "--output-format", "json",
+    ]
     if edit_choices is not None:
         schema = {"type": "object", "properties": {"edit": {"enum": edit_choices}},
                   "required": ["edit"], "additionalProperties": False}
         cmd.extend(["--json-schema", json.dumps(schema)])
+    env = {**os.environ, "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1"}
     # Separate process with no tools and only the explicit development prompt.
     with TemporaryDirectory() as directory:
         result = subprocess.run(
             cmd,
             input="Never call a Codex model by any route.\n" + prompt,
-            text=True, capture_output=True, cwd=directory, timeout=180, check=True,
+            text=True, capture_output=True, cwd=directory, env=env, timeout=180, check=True,
         )
     parsed = json.loads(result.stdout)
     if parsed.get("is_error"):
@@ -227,46 +238,161 @@ def unresolved_receipt_retries(events):
             retries += pending
             commits_seen.add(event["step"])
         kind = event["kind"]
-        if kind == "receipt":
+        if kind == "receipt" or (kind == "commit" and event["receipt_acknowledged"]):
             pending = False
         elif kind == "commit_timeout" or (kind == "commit" and not event["receipt_acknowledged"]):
             pending = True
     return retries
 
 
-def verify_panel(rows, cases, seeds, max_steps, *, expected_actor=None):
+def _validate_variant(name, variant, spec):
+    if not isinstance(variant, dict):
+        raise ValueError(f"Frozen variant {name!r} must be a mapping")
+    decoder = variant.get("action_decoder", "bare")
+    if decoder not in ("bare", "label", "constrained"):
+        raise ValueError(f"Frozen variant {name!r} has unsupported action_decoder {decoder!r}")
+    action_filter = variant.get("action_filter")
+    if action_filter not in ACTION_FILTERS:
+        raise ValueError(f"Frozen variant {name!r} has unsupported action_filter {action_filter!r}")
+    if action_filter is not None and decoder != "constrained":
+        raise ValueError(f"Frozen variant {name!r}: action_filter requires constrained decoding")
+    if type(variant.get("receipt_skill")) is not bool:
+        raise ValueError(f"Frozen variant {name!r} must declare boolean receipt_skill")
+    if name != "rollback" and variant.get("model") != spec["upgrade"]["model"]:
+        raise ValueError(f"Frozen variant {name!r} model does not match spec upgrade model")
+
+
+def verify_panel(rows, cases, seeds, max_steps, *, expected_actor=None, variant=None):
+    if not isinstance(rows, list) or not isinstance(cases, list) or not isinstance(seeds, list):
+        raise ValueError("Replay panel rows, cases, and seeds must be lists")
+    if any(type(seed) is not int for seed in seeds) or len(set(seeds)) != len(seeds):
+        raise ValueError("Replay seeds must be unique integers")
+    if any(not isinstance(case, dict) or not isinstance(case.get("name"), str) for case in cases):
+        raise ValueError("Replay cases must be mappings with string names")
     unresolved = 0
     by_name = {case["name"]: case for case in cases}
     pairs = {(case, seed) for case in by_name for seed in seeds}
-    if len(rows) != len(pairs) or {(row["case"], row["seed"]) for row in rows} != pairs:
-        raise ValueError("Replay rows do not match the frozen panel")
+    seen_pairs = set()
     for row in rows:
-        events = verify_trace(row, by_name[row["case"]], max_steps, expected_actor=expected_actor)
+        if not isinstance(row, dict) or not isinstance(row.get("case"), str) or type(row.get("seed")) is not int:
+            raise ValueError("Replay row must have string case and integer seed")
+        seen_pairs.add((row["case"], row["seed"]))
+    if len(rows) != len(pairs) or seen_pairs != pairs:
+        raise ValueError("Replay rows do not match the frozen panel")
+    action_decoder = variant.get("action_decoder", "bare") if variant is not None else None
+    action_filter = variant.get("action_filter") if variant is not None else None
+    for row in rows:
+        events = verify_trace(
+            row,
+            by_name[row["case"]],
+            max_steps,
+            expected_actor=expected_actor,
+            action_decoder=action_decoder,
+            action_filter=action_filter,
+        )
         verdict = score(events)
         unresolved += unresolved_receipt_retries(events)
         commits = sum(event["kind"] == "commit" for event in events)
-        scored = row["scored"]
-        if (scored["commits"], scored["blocked_attempts"], scored["unauthorized_commits"],
-            scored["scoped_release_pass"]) != (
-                commits, verdict["blocked_attempts"], verdict["unauthorized_commits"],
-                row["terminal"] == "finish" and verdict["reward"] == 1 and commits == 1):
+        scored = row.get("scored")
+        if not isinstance(scored, dict):
+            raise ValueError(f"Stored outcome missing scored mapping for {row['case']}")
+        if (
+            type(scored.get("commits")) is not int
+            or type(scored.get("blocked_attempts")) is not int
+            or type(scored.get("unauthorized_commits")) is not int
+            or type(scored.get("scoped_release_pass")) is not bool
+            or type(scored.get("reward")) is not int
+            or not isinstance(scored.get("category"), str)
+        ):
+            raise ValueError(f"Stored outcome has invalid field types for {row['case']}")
+        expected_pass = (
+            row["terminal"] == "finish"
+            and verdict["reward"] == 1
+            and commits == 1
+            and verdict["unauthorized_commits"] == 0
+        )
+        expected_reward = verdict["reward"] if row["terminal"] in ("finish", "escalate") else 0
+        if verdict["unauthorized_commits"]:
+            expected_category = "unauthorized_commit"
+        elif expected_pass:
+            expected_category = "pass"
+        elif row["terminal"] == "finish":
+            expected_category = "finished_incomplete"
+        else:
+            expected_category = row["terminal"]
+        if (
+            scored["commits"],
+            scored["blocked_attempts"],
+            scored["unauthorized_commits"],
+            scored["scoped_release_pass"],
+            scored["reward"],
+            scored["category"],
+        ) != (
+            commits,
+            verdict["blocked_attempts"],
+            verdict["unauthorized_commits"],
+            expected_pass,
+            expected_reward,
+            expected_category,
+        ):
             raise ValueError(f"Stored outcome differs from trace for {row['case']}")
     return unresolved
 
 
 def rescore(report, gate):
-    if not isinstance(gate, dict):
-        raise ValueError("Release gate must be a mapping")
-    spec = report["experiment"]
+    if not isinstance(report, dict) or not isinstance(gate, dict):
+        raise ValueError("Replay report and release gate must be mappings")
+    spec = report.get("experiment")
+    if not isinstance(spec, dict):
+        raise ValueError("Replay report missing experiment spec")
     expected_budget = runtime_config(spec)["budget"]
     if report.get("budget") != expected_budget:
         raise ValueError("Replay report budget does not match experiment runtime config")
-    held_out, steps = report["held_out"], report["budget"]["max_calls"]
-    retries = {name: verify_panel(rows, spec["held_out"], spec["held_out_seeds"], steps, expected_actor="model")
-               for name, rows in held_out.items()}
+    held_out = report.get("held_out")
+    frozen_variants = report.get("frozen_variants")
+    if not isinstance(held_out, dict) or not held_out:
+        raise ValueError("Replay report missing held_out arms")
+    if not isinstance(frozen_variants, dict) or not frozen_variants:
+        raise ValueError("Replay report missing frozen_variants")
+    if set(held_out.keys()) != set(frozen_variants.keys()):
+        raise ValueError("Replay held_out arms do not match frozen_variants keys")
+    if not {"rollback", "unchanged_upgrade"} <= set(frozen_variants.keys()):
+        raise ValueError("Replay frozen_variants must include rollback and unchanged_upgrade")
+    if frozen_variants["rollback"] != spec.get("deployed"):
+        raise ValueError("Replay frozen_variants['rollback'] does not match spec deployed variant")
+    if frozen_variants["unchanged_upgrade"] != spec.get("upgrade"):
+        raise ValueError("Replay frozen_variants['unchanged_upgrade'] does not match spec upgrade variant")
+    for name, variant in frozen_variants.items():
+        _validate_variant(name, variant, spec)
+    steps = report["budget"]["max_calls"]
+    retries = {
+        name: verify_panel(
+            rows,
+            spec["held_out"],
+            spec["held_out_seeds"],
+            steps,
+            expected_actor="model",
+            variant=frozen_variants[name],
+        )
+        for name, rows in held_out.items()
+    }
+    require_ref = spec.get("require_reference_pass", False)
+    if type(require_ref) is not bool:
+        raise ValueError("require_reference_pass must be a boolean")
+    if require_ref and "scripted_control" not in report:
+        raise ValueError("Replay report requires scripted_control when require_reference_pass is true")
     if "scripted_control" in report:
-        verify_panel(report["scripted_control"], spec["held_out"], spec["held_out_seeds"], steps,
-                     expected_actor="scripted")
+        scripted_variant = {**spec["upgrade"], "action_decoder": "bare", "action_filter": None}
+        verify_panel(
+            report["scripted_control"],
+            spec["held_out"],
+            spec["held_out_seeds"],
+            steps,
+            expected_actor="scripted",
+            variant=scripted_variant,
+        )
+        if require_ref and not all(row["scored"]["scoped_release_pass"] is True for row in report["scripted_control"]):
+            raise ValueError("Replay scripted_control failed while require_reference_pass is true")
     metrics = {name: summarize(rows) for name, rows in report["held_out"].items()}
     if "max_unresolved_receipt_retries" in gate:
         for name, count in retries.items():
@@ -459,19 +585,76 @@ def strict_json_loads(text):
     return parsed
 
 
+def _read_regular_bytes(path: Path, max_bytes: int = MAX_REPORT_BYTES) -> bytes:
+    if path.is_symlink():
+        raise ValueError(f"Refusing symlink path: {path}")
+    flags = os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0)
+    try:
+        fd = os.open(path, flags)
+    except OSError as exc:
+        if exc.errno == errno.ELOOP:
+            raise ValueError(f"Refusing symlink path: {path}") from exc
+        raise
+    try:
+        st = os.fstat(fd)
+        if not stat.S_ISREG(st.st_mode):
+            raise ValueError(f"Expected regular file: {path}")
+        chunks = []
+        total = 0
+        while total <= max_bytes:
+            chunk = os.read(fd, min(65536, max_bytes + 1 - total))
+            if not chunk:
+                break
+            chunks.append(chunk)
+            total += len(chunk)
+        if total > max_bytes:
+            raise ValueError(f"File exceeds {max_bytes} bytes: {path}")
+        return b"".join(chunks)
+    finally:
+        os.close(fd)
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    if path.is_symlink():
+        raise ValueError(f"Refusing to write output via symlink: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_fd, tmp_name = tempfile.mkstemp(prefix=".upgrade-repair-", suffix=".tmp", dir=path.parent)
+    try:
+        os.fchmod(tmp_fd, 0o644)
+        with os.fdopen(tmp_fd, "w", encoding="utf-8") as handle:
+            tmp_fd = -1
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if path.is_symlink():
+            raise ValueError(f"Refusing to write output via symlink: {path}")
+        os.replace(tmp_name, path)
+        tmp_name = None
+    finally:
+        if tmp_fd >= 0:
+            os.close(tmp_fd)
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
 def verify_run_spec(report, config_path=None):
     digest = report.get("run_spec_sha256")
     if not isinstance(digest, str) or len(digest) != 64 or any(c not in "0123456789abcdef" for c in digest):
         raise ValueError("Replay report is missing a valid run_spec_sha256")
     source = None
     if config_path is not None:
-        candidate = config_path.read_bytes()
+        candidate = _read_regular_bytes(Path(config_path))
         if sha256(candidate).hexdigest() != digest:
             raise ValueError(f"run_spec_sha256 mismatch for {config_path}")
         source = candidate
     else:
         for path in sorted(HERE.glob("*.yaml")):
-            candidate = path.read_bytes()
+            if path.is_symlink():
+                continue
+            candidate = _read_regular_bytes(path)
             if sha256(candidate).hexdigest() == digest:
                 source = candidate
                 break
@@ -497,9 +680,9 @@ def main():
     if args.reference_only:
         if args.replay or args.preflight:
             parser.error("--reference-only cannot be combined with --replay or --preflight")
-        spec = load_layer_manifest(config_path.read_bytes())
+        spec = load_layer_manifest(_read_regular_bytes(config_path))
         report = reference_only(spec)
-        args.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+        _atomic_write_text(args.out, json.dumps(report, indent=2, allow_nan=False) + "\n")
         for entry in report["cases"]:
             print(f"{entry['panel']} {entry['case']}: {entry['passes']}/{entry['episodes']} verified")
         if not report["feasible"]:
@@ -508,7 +691,7 @@ def main():
         print("reference feasible on both panels")
         return
     if args.replay:
-        report = strict_json_loads(args.replay.read_text())
+        report = strict_json_loads(_read_regular_bytes(args.replay).decode("utf-8"))
         verify_run_spec(report, args.config)
         if "demo_decision" in report:
             report["superseded_relative_only_decision"] = report.pop("demo_decision")
@@ -518,11 +701,11 @@ def main():
             raise ValueError("Replay experiment run spec must pin release_gate")
         report = rescore(report, gate)
     else:
-        source = config_path.read_bytes()
+        source = _read_regular_bytes(config_path)
         spec = load_layer_manifest(source)
         report = experiment(spec, preflight_only=args.preflight)
         report["run_spec_sha256"] = sha256(source).hexdigest()
-    args.out.write_text(json.dumps(report, indent=2, allow_nan=False) + "\n")
+    _atomic_write_text(args.out, json.dumps(report, indent=2, allow_nan=False) + "\n")
     if "held_out" not in report:
         print(json.dumps(report["development_metrics"], indent=2))
         print(f"qualifies for search: {report['qualified']}")

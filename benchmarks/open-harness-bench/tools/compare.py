@@ -2,12 +2,18 @@
 import argparse
 import hashlib
 import json
+import math
 import random
 from collections import Counter
 from inspect_ai.log import read_eval_log
 from inspect_ai.scorer import CORRECT, INCORRECT
 
 BOOTSTRAP = {"seed": 0, "draws": 10000, "resampling_unit": "task"}
+_HEX64_CHARS = frozenset("0123456789abcdef")
+
+
+def _is_hex64(value) -> bool:
+    return isinstance(value, str) and len(value) == 64 and all(ch in _HEX64_CHARS for ch in value)
 
 
 def attempts(log):
@@ -18,14 +24,23 @@ def attempts(log):
         if type(sample.epoch) is not int or sample.epoch < 1:
             raise ValueError(f"Invalid epoch {sample.epoch!r} for {sample.id}")
         scores = list((sample.scores or {}).values())
-        if sample.error or len(scores) != 1 or not scores[0].metadata:
+        if sample.error or len(scores) != 1 or not isinstance(scores[0].metadata, dict):
             raise ValueError(f"Missing verdict for {sample.id}, epoch {sample.epoch}")
         verdict = scores[0].metadata.get("verdict")
         meta = sample.metadata
         required = ("fixture_sha256", "runner_sha256", "inspect_version", "sandbox", "tier",
                     "timeout_minutes", "command_sha256", "agent", "worker_layers")
-        if verdict not in {"pass", "fail"} or any(field not in meta for field in required):
+        if not isinstance(meta, dict) or verdict not in {"pass", "fail"} or any(field not in meta for field in required):
             raise ValueError(f"Incomplete benchmark metadata for {sample.id}; rerun with the current runner")
+        for field in ("fixture_sha256", "runner_sha256", "inspect_version", "sandbox", "tier", "command_sha256", "agent"):
+            if not isinstance(meta[field], str) or not meta[field].strip():
+                raise ValueError(f"Invalid {field} metadata for {sample.id}")
+        timeout_min = meta["timeout_minutes"]
+        if type(timeout_min) not in (int, float) or not math.isfinite(timeout_min) or timeout_min <= 0:
+            raise ValueError(f"Invalid timeout_minutes metadata for {sample.id}")
+        if (not isinstance(meta["worker_layers"], dict)
+                or any(not isinstance(k, str) or not isinstance(v, str) for k, v in meta["worker_layers"].items())):
+            raise ValueError(f"Invalid worker_layers metadata for {sample.id}")
         # A verdict is only a claim until it agrees with the independent score
         # and the complete ordered check plan committed by the task runner.
         score = scores[0]
@@ -41,12 +56,16 @@ def attempts(log):
             raise ValueError(f"Check receipt does not match the ordered plan for {sample.id}")
         if verdict == "pass":
             valid = (
-                meta.get("agent_status") != "timeout"
+                meta.get("agent_status") not in {"timeout", "agent_error"}
                 and len(checks) == len(plan)
                 and all(r["passed"] for r in checks)
             )
         elif score.metadata.get("reason") == "agent_timeout":
             valid = not checks and meta.get("agent_status") == "timeout"
+        elif score.metadata.get("reason") == "agent_error":
+            valid = not checks and meta.get("agent_status") == "agent_error"
+        elif score.metadata.get("reason") == "delivery_failed":
+            valid = len(checks) == len(plan) and all(r["passed"] for r in checks)
         else:
             valid = bool(checks) and not checks[-1]["passed"] and all(r["passed"] for r in checks[:-1])
         if not valid:
@@ -136,9 +155,16 @@ def compare(left_log, right_log):
                 raise ValueError(f"Group metadata requires non-empty group_sha256 for {key}")
             if not all(isinstance(a.get(f), str) and a.get(f).strip() for f in ("corpus_split", "manifest_sha256", "expected_ids_sha256")):
                 raise ValueError(f"Group metadata lacks frozen manifest or split for {key}")
+            if a["corpus_split"] not in {"dev", "validation", "test"}:
+                raise ValueError(f"Invalid corpus_split {a['corpus_split']!r} for {key}")
+            if not _is_hex64(a["expected_ids_sha256"]):
+                raise ValueError(f"Invalid expected_ids_sha256 for {key}")
+            qual_sha = a.get("qualification_sha256")
+            if qual_sha is not None and not _is_hex64(qual_sha):
+                raise ValueError(f"Invalid qualification_sha256 for {key}")
             manifests.add(a["manifest_sha256"])
             expected_ids.add(a["expected_ids_sha256"])
-            qualifications.add(a.get("qualification_sha256"))
+            qualifications.add(qual_sha)
             if key[0] in groups and groups[key[0]] != (group_sha, a["corpus_split"]):
                 raise ValueError(f"Group assignment changed across epochs for {key[0]}")
             groups[key[0]] = (group_sha, a["corpus_split"])
