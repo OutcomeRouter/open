@@ -1,7 +1,7 @@
 name: Open Harness Bench
 on:
   push:
-    branches: [main, codex/ohb-reproducibility-hardening]
+    branches: [main]
     paths:
       - 'benchmarks/open-harness-bench/**'
       - 'formal/Clarification.*'
@@ -17,6 +17,10 @@ on:
       - 'formal/Settlement.*'
       - 'formal/check_settlement.py'
       - '.github/workflows/open-harness-bench.yml'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read

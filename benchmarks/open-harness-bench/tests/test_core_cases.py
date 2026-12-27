@@ -48,8 +48,9 @@ class Task(unittest.TestCase):
     def test_digest_changes_with_the_spec(self):
         """Task: editing the spec changes its digest."""
         d = Path(tempfile.mkdtemp())
+        (d / "work").mkdir()
         p = d / "spec.toml"
-        p.write_text(SPEC.read_text().replace('workdir = "work"', f'workdir = "{SPEC.parent / "work"}"'))
+        p.write_text(SPEC.read_text())
         a = orc.load_spec(str(p)).digest
         p.write_text(p.read_text() + "\n# edited\n")
         self.assertNotEqual(a, orc.load_spec(str(p)).digest)

@@ -1543,10 +1543,118 @@ class Wave4HardenedDockerSandbox(unittest.TestCase):
             ("missing_default_service", lambda d: d["services"].__setitem__("other", d["services"].pop("default"))),
             ("top_level_volumes", lambda d: d.__setitem__("volumes", {"v": {}})),
             ("top_level_networks", lambda d: d.__setitem__("networks", {"net": {}})),
+            ("top_level_include", lambda d: d.__setitem__("include", ["other.yaml"])),
+            ("top_level_configs", lambda d: d.__setitem__("configs", {"c": {"file": "/etc/passwd"}})),
+            ("top_level_secrets", lambda d: d.__setitem__("secrets", {"s": {"file": "/etc/shadow"}})),
+            ("top_level_extension", lambda d: d.__setitem__("x-custom", {"foo": "bar"})),
+            ("service_pid_service", lambda d: d["services"]["default"].__setitem__("pid", "service:other")),
+            ("service_uts_host", lambda d: d["services"]["default"].__setitem__("uts", "host")),
+            ("service_cgroup_host", lambda d: d["services"]["default"].__setitem__("cgroup", "host")),
+            ("service_userns_mode", lambda d: d["services"]["default"].__setitem__("userns_mode", "host")),
+            ("service_extends", lambda d: d["services"]["default"].__setitem__("extends", {"service": "other"})),
+            ("service_configs", lambda d: d["services"]["default"].__setitem__("configs", ["c"])),
+            ("service_secrets", lambda d: d["services"]["default"].__setitem__("secrets", ["s"])),
+            ("service_volumes_from", lambda d: d["services"]["default"].__setitem__("volumes_from", ["other"])),
+            ("service_group_add", lambda d: d["services"]["default"].__setitem__("group_add", ["0"])),
+            (
+                "service_device_cgroup_rules",
+                lambda d: d["services"]["default"].__setitem__("device_cgroup_rules", ["a *:* rwm"]),
+            ),
+            ("service_sysctls", lambda d: d["services"]["default"].__setitem__("sysctls", ["net.ipv4.ip_forward=1"])),
+            ("service_runtime", lambda d: d["services"]["default"].__setitem__("runtime", "runc")),
+            ("service_cgroup_parent", lambda d: d["services"]["default"].__setitem__("cgroup_parent", "/")),
+            ("service_privileged_false_disallowed_key", lambda d: d["services"]["default"].__setitem__("privileged", False)),
+            ("service_cap_add_empty_disallowed_key", lambda d: d["services"]["default"].__setitem__("cap_add", [])),
+            ("service_environment", lambda d: d["services"]["default"].__setitem__("environment", ["FOO=bar"])),
+            ("build_string_shorthand", lambda d: d["services"]["default"].__setitem__("build", ".")),
+            ("build_context_root", lambda d: d["services"]["default"]["build"].__setitem__("context", "/")),
+            ("build_context_dotdot", lambda d: d["services"]["default"]["build"].__setitem__("context", "..")),
+            ("build_context_url", lambda d: d["services"]["default"]["build"].__setitem__("context", "https://evil.example/r.git")),
+            ("build_context_git_ssh", lambda d: d["services"]["default"]["build"].__setitem__("context", "git@github.com:org/repo.git")),
+            ("build_dockerfile_dotdot", lambda d: d["services"]["default"]["build"].__setitem__("dockerfile", "../Dockerfile.hardened")),
+            ("build_dockerfile_abs", lambda d: d["services"]["default"]["build"].__setitem__("dockerfile", "/etc/passwd")),
+            ("build_dockerfile_dot", lambda d: d["services"]["default"]["build"].__setitem__("dockerfile", ".")),
+            ("build_network_host", lambda d: d["services"]["default"]["build"].__setitem__("network", "host")),
+            ("build_privileged", lambda d: d["services"]["default"]["build"].__setitem__("privileged", True)),
+            ("build_ssh", lambda d: d["services"]["default"]["build"].__setitem__("ssh", ["default"])),
+            ("build_secrets", lambda d: d["services"]["default"]["build"].__setitem__("secrets", ["my_secret"])),
+            ("build_missing_context", lambda d: d["services"]["default"]["build"].pop("context")),
+            (
+                "security_opt_systempaths_unconfined",
+                lambda d: d["services"]["default"]["security_opt"].append("systempaths=unconfined"),
+            ),
+            (
+                "security_opt_label_spc_t",
+                lambda d: d["services"]["default"]["security_opt"].append("label:type:spc_t"),
+            ),
+            (
+                "security_opt_custom_seccomp",
+                lambda d: d["services"]["default"]["security_opt"].append("seccomp:/tmp/allow.json"),
+            ),
+            (
+                "security_opt_apparmor_unconfined",
+                lambda d: d["services"]["default"]["security_opt"].append("apparmor:unconfined"),
+            ),
+            (
+                "security_opt_nnp_false",
+                lambda d: d["services"]["default"]["security_opt"].append("no-new-privileges:false"),
+            ),
+            (
+                "tmpfs_tmp_noexec_exec_bypass",
+                lambda d: d["services"]["default"].__setitem__(
+                    "tmpfs",
+                    ["/tmp:rw,noexec,exec,nosuid,nodev,size=128m", "/workspace:rw,nosuid,nodev,size=256m"],
+                ),
+            ),
+            (
+                "tmpfs_workspace_exec_disallowed",
+                lambda d: d["services"]["default"].__setitem__(
+                    "tmpfs",
+                    ["/tmp:rw,noexec,nosuid,nodev,size=128m", "/workspace:rw,exec,nosuid,nodev,size=256m"],
+                ),
+            ),
+            (
+                "tmpfs_root_uid",
+                lambda d: d["services"]["default"].__setitem__(
+                    "tmpfs",
+                    ["/tmp:rw,noexec,nosuid,nodev,size=128m,uid=0", "/workspace:rw,nosuid,nodev,size=256m"],
+                ),
+            ),
+            (
+                "tmpfs_setuid_mode",
+                lambda d: d["services"]["default"].__setitem__(
+                    "tmpfs",
+                    ["/tmp:rw,noexec,nosuid,nodev,size=128m,mode=4777", "/workspace:rw,nosuid,nodev,size=256m"],
+                ),
+            ),
+            (
+                "tmpfs_unknown_option",
+                lambda d: d["services"]["default"].__setitem__(
+                    "tmpfs",
+                    ["/tmp:rw,noexec,nosuid,nodev,size=128m,remount", "/workspace:rw,nosuid,nodev,size=256m"],
+                ),
+            ),
+            (
+                "tmpfs_rw_and_ro",
+                lambda d: d["services"]["default"].__setitem__(
+                    "tmpfs",
+                    ["/tmp:rw,ro,noexec,nosuid,nodev,size=128m", "/workspace:rw,nosuid,nodev,size=256m"],
+                ),
+            ),
         ]
 
         with tempfile.TemporaryDirectory() as td:
             root = Path(td)
+            (root / "Dockerfile.hardened").write_text("FROM scratch\n")
+
+            # Verify unmutated base, build-omitted image-only config, and '=' security_opt syntax pass.
+            valid_base = self._write_yaml(root, "valid_base.yaml", self._base_compose_dict())
+            validate_hardened_compose(valid_base)
+            no_build = self._base_compose_dict()
+            no_build["services"]["default"].pop("build")
+            no_build["services"]["default"]["security_opt"] = ["no-new-privileges=true"]
+            validate_hardened_compose(self._write_yaml(root, "valid_no_build.yaml", no_build))
+
             for label, mutate in mutations:
                 with self.subTest(case=label):
                     data = self._base_compose_dict()
@@ -1554,6 +1662,22 @@ class Wave4HardenedDockerSandbox(unittest.TestCase):
                     p = self._write_yaml(root, f"{label}.yaml", data)
                     with self.assertRaises(ValueError):
                         validate_hardened_compose(p)
+
+            # Reject symlink build.context, symlink build.dockerfile, and symlinked compose directory.
+            outside_dir = root / "outside_dir"
+            outside_dir.mkdir()
+            (outside_dir / "Dockerfile.hardened").write_text("FROM scratch\n")
+            (root / "sym_ctx").symlink_to(outside_dir)
+            sym_ctx_data = self._base_compose_dict()
+            sym_ctx_data["services"]["default"]["build"]["context"] = "sym_ctx"
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                validate_hardened_compose(self._write_yaml(root, "sym_ctx.yaml", sym_ctx_data))
+
+            (root / "sym_df").symlink_to(outside_dir / "Dockerfile.hardened")
+            sym_df_data = self._base_compose_dict()
+            sym_df_data["services"]["default"]["build"]["dockerfile"] = "sym_df"
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                validate_hardened_compose(self._write_yaml(root, "sym_df.yaml", sym_df_data))
 
             # Reject YAML aliases, duplicate keys, and symlinks
             alias_yaml = root / "alias.yaml"
@@ -1572,6 +1696,84 @@ class Wave4HardenedDockerSandbox(unittest.TestCase):
             sym_yaml.symlink_to(hardened_docker_compose_path())
             with self.assertRaisesRegex(ValueError, "symlink"):
                 validate_hardened_compose(sym_yaml)
+
+    def test_core_bounded_config_reads_and_workdir_containment(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            task = root / "task"
+            (task / "work").mkdir(parents=True)
+            sibling = root / "sibling"
+            sibling.mkdir()
+
+            # 1. Oversized spec.toml (> 1 MiB) and FIFO spec.toml are rejected.
+            big_spec = task / "big_spec.toml"
+            big_spec.write_text(
+                'type = "code"\ntask = "x"\nworkdir = "work"\n'
+                '[[checks]]\nname = "c"\ncmd = "true"\n'
+                + ("# " + "a" * 1024 + "\n") * 1100
+            )
+            with self.assertRaisesRegex(ValueError, "exceeds"):
+                orc.load_spec(str(big_spec))
+
+            fifo_spec = task / "fifo_spec.toml"
+            os.mkfifo(fifo_spec)
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                orc.load_spec(str(fifo_spec))
+
+            # 2. Oversized, FIFO, and symlink agents.toml are rejected.
+            home_big = root / "home_big"
+            home_big.mkdir()
+            (home_big / "agents.toml").write_text(
+                '[[agents]]\nname = "a"\ncmd = "true"\nprice_usd = 0.01\n'
+                + ("# " + "b" * 1024 + "\n") * 1100
+            )
+            with mock.patch.object(orc, "HOME", home_big), self.assertRaisesRegex(ValueError, "exceeds"):
+                orc.load_agents()
+
+            home_fifo = root / "home_fifo"
+            home_fifo.mkdir()
+            os.mkfifo(home_fifo / "agents.toml")
+            with mock.patch.object(orc, "HOME", home_fifo), self.assertRaisesRegex(ValueError, "regular file"):
+                orc.load_agents()
+
+            home_sym = root / "home_sym"
+            home_sym.mkdir()
+            (home_sym / "agents.toml").symlink_to(root / "nonexistent_target.toml")
+            with mock.patch.object(orc, "HOME", home_sym), self.assertRaisesRegex(ValueError, "symlink"):
+                orc.load_agents()
+            self.assertFalse((root / "nonexistent_target.toml").exists())
+
+            # 3. Hardened workdir validation blocks absolute paths, traversal, NUL/empty/non-string, and symlinks.
+            (task / "sub_link").symlink_to(sibling)
+            (task / "work_link").symlink_to(sibling)
+            bad_workdirs = [
+                'workdir = "/private/etc"',
+                'workdir = "/"',
+                'workdir = "../../../.."',
+                'workdir = "../sibling"',
+                'workdir = "work/../../sibling"',
+                'workdir = ""',
+                'workdir = "   "',
+                'workdir = "work\\u0000evil"',
+                "workdir = 123",
+                'workdir = "work_link"',
+                'workdir = "sub_link/nested"',
+                'workdir = "sub_link/../work"',
+            ]
+            for idx, wd_line in enumerate(bad_workdirs):
+                sp = task / f"bad_wd_{idx}.toml"
+                sp.write_text(f'type = "code"\ntask = "x"\n{wd_line}\n[[checks]]\nname = "c"\ncmd = "true"\n')
+                with self.subTest(workdir=wd_line), self.assertRaises(ValueError):
+                    orc.load_spec(str(sp))
+
+            # 4. Existing sibling example loads via load_spec, while _validate_spec refuses workdir outside spec dir.
+            ms_spec = orc.load_spec(str(ROOT / "examples/fizzbuzz-milestones/spec.toml"))
+            self.assertEqual(ms_spec.workdir, (ROOT / "examples/fizzbuzz/work").resolve())
+            escaped = copy.copy(ms_spec)
+            escaped.milestones = []
+            escaped.sandbox = "local"
+            with self.assertRaisesRegex(ValueError, "workdir must stay within the spec directory"):
+                oe._validate_spec(escaped)
 
     def test_outcome_suite_provenance_and_compare_with_hardened_docker(self):
         from orbench.sandbox import hardened_docker_compose_path, validate_hardened_compose

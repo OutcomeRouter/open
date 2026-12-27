@@ -12,12 +12,15 @@ import shlex
 import sys
 import tomllib
 from dataclasses import dataclass, field
-from pathlib import Path
+from pathlib import Path, PurePosixPath
+
+from orbench.provenance import _read_regular_file
 
 HOME = Path(os.environ.get("ORBENCH_HOME", Path.home() / ".orbench"))
 REPO = Path(__file__).resolve().parent.parent
 LEVELS = ["proved", "verified", "tested", "judged", "human"]
 TIERS = ["wait-and-save", "standard", "priority"]
+_MAX_CONFIG_BYTES = 1_048_576
 
 DEFAULT_CONFIG = f'''# Benchmark agents. Each agent is a shell command run inside a fresh copy
 # of the task's workdir. Template variables:
@@ -98,7 +101,8 @@ class Spec:
 
     @property
     def digest(self) -> str:
-        return hashlib.sha256(self.path.read_bytes()).hexdigest()[:12]
+        raw, _ = _read_regular_file(self.path, max_bytes=_MAX_CONFIG_BYTES)
+        return hashlib.sha256(raw).hexdigest()[:12]
 
 
 @dataclass
@@ -129,12 +133,43 @@ def _require_number(val, name: str) -> float:
     return float(val)
 
 
+def _resolve_workdir(spec_path: Path, raw_wd: object) -> Path:
+    if not isinstance(raw_wd, str) or not raw_wd.strip() or "\x00" in raw_wd:
+        raise ValueError(f"workdir must be a non-empty relative path string, got {raw_wd!r}")
+    if os.path.isabs(raw_wd) or Path(raw_wd).is_absolute() or "\\" in raw_wd or raw_wd.startswith("~"):
+        raise ValueError(f"workdir must be a relative path: {raw_wd!r}")
+    spec_dir = spec_path.parent
+    examples_root = (REPO / "examples").resolve()
+    in_examples = spec_path.is_relative_to(examples_root)
+    allowed_root = examples_root if in_examples else spec_dir
+    parts = PurePosixPath(raw_wd).parts
+    if not in_examples and ".." in parts:
+        raise ValueError(f"workdir must not traverse outside spec directory: {raw_wd!r}")
+    cur = spec_dir
+    for part in parts:
+        if part == ".":
+            continue
+        if part == "..":
+            cur = cur.parent
+            if not cur.is_relative_to(allowed_root):
+                raise ValueError(f"workdir escapes allowed root: {raw_wd!r}")
+            continue
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"Fixture symlinks are not supported: {cur}")
+    workdir = cur.resolve()
+    if not workdir.is_relative_to(allowed_root):
+        raise ValueError(f"workdir escapes allowed root: {raw_wd!r}")
+    return workdir
+
+
 def load_spec(path: str) -> Spec:
     raw = Path(path)
     if raw.is_symlink():
         raise ValueError(f"Fixture symlinks are not supported: {raw}")
+    spec_bytes, _ = _read_regular_file(raw, max_bytes=_MAX_CONFIG_BYTES)
     p = raw.resolve()
-    d = tomllib.loads(p.read_text())
+    d = tomllib.loads(spec_bytes.decode("utf-8"))
     checks = [Check(**c) for c in d.get("checks", [])]
     for c in checks:
         if c.level not in LEVELS:
@@ -156,12 +191,9 @@ def load_spec(path: str) -> Spec:
             sys.exit(f"companion {comp['name']!r} points back at OutcomeRouter; agents may not start their own runs")
     if d.get("sandbox", "local") not in ("local", "docker", "hardened-docker"):
         sys.exit("sandbox must be local, docker, or hardened-docker")
-    raw_workdir = p.parent / d.get("workdir", ".")
-    if raw_workdir.is_symlink():
-        raise ValueError(f"Fixture symlinks are not supported: {raw_workdir}")
+    workdir = _resolve_workdir(p, d.get("workdir", "."))
     if (p.parent / "checks").is_symlink():
         raise ValueError(f"Fixture symlinks are not supported: {p.parent / 'checks'}")
-    workdir = raw_workdir.resolve()
     if not workdir.is_dir():
         sys.exit(f"workdir {workdir} does not exist")
     if not str(d.get("task", "")).strip():
@@ -236,10 +268,13 @@ def load_spec(path: str) -> Spec:
 
 def load_agents() -> list[Agent]:
     cfg = HOME / "agents.toml"
+    if cfg.is_symlink():
+        raise ValueError(f"Config symlinks are not supported: {cfg}")
     if not cfg.exists():  # first run: write the demo agents
         cfg.parent.mkdir(parents=True, exist_ok=True)
         cfg.write_text(DEFAULT_CONFIG)
-    agents = [Agent(**a) for a in tomllib.loads(cfg.read_text()).get("agents", [])]
+    cfg_bytes, _ = _read_regular_file(cfg, max_bytes=_MAX_CONFIG_BYTES)
+    agents = [Agent(**a) for a in tomllib.loads(cfg_bytes.decode("utf-8")).get("agents", [])]
     for a in agents:
         if not isinstance(a.layers, dict) or not all(isinstance(v, str) for v in a.layers.values()):
             sys.exit(f"agent {a.name!r}: layers must map names to strings")

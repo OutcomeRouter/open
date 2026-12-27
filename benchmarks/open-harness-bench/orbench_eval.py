@@ -425,10 +425,13 @@ def _validate_spec(spec: orc.Spec, sandbox_mode: str | None = None) -> str:
     mode = _require_supported_sandbox(spec, sandbox_mode)
     if spec.milestones:
         raise NotImplementedError(f"{spec.path}: milestones are not supported by this runner")
+    spec_path = spec.path.resolve()
+    spec_dir = spec_path.parent
+    workdir = spec.workdir.resolve()
+    if not workdir.is_relative_to(spec_dir):
+        raise ValueError(f"{spec.path}: workdir must stay within the spec directory ({spec_dir})")
     if any(c.withheld for c in spec.checks):
-        workdir = spec.workdir.resolve()
-        spec_path = spec.path.resolve()
-        checks_dir = (spec.path.parent / "checks").resolve()
+        checks_dir = (spec_dir / "checks").resolve()
         if spec_path.is_relative_to(workdir) or checks_dir.is_relative_to(workdir):
             raise ValueError(
                 f"{spec.path}: workdir must not contain spec.toml or checks/ when withheld checks exist"

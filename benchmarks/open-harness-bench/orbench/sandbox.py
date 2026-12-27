@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import hashlib
 import math
+import os
 import re
-from pathlib import Path
+import stat
+from pathlib import Path, PurePosixPath
 from typing import Any
 
 from orbench.provenance import _read_regular_file
@@ -21,6 +23,8 @@ _MAX_TMPFS_BYTES = 2 * 1024 * 1024 * 1024  # 2 GiB
 _MAX_CPUS = 16.0
 
 _UID_GID_RE = re.compile(r"^[1-9][0-9]*:[1-9][0-9]*$")
+_NONROOT_ID_RE = re.compile(r"^[1-9][0-9]*$")
+_TMPFS_MODE_RE = re.compile(r"^[01]?[0-7]{3}$")
 _MEM_SIZE_RE = re.compile(r"^([0-9]+)(b|k|kb|kib|m|mb|mib|g|gb|gib)?$", re.IGNORECASE)
 _SIZE_MULTIPLIERS = {
     "": 1,
@@ -35,16 +39,33 @@ _SIZE_MULTIPLIERS = {
     "gb": 1024**3,
     "gib": 1024**3,
 }
-_FORBIDDEN_SECURITY_OPTS = frozenset({
-    "seccomp:unconfined",
-    "seccomp=unconfined",
-    "apparmor:unconfined",
-    "apparmor=unconfined",
-    "label:disable",
-    "label=disable",
-    "no-new-privileges:false",
-    "no-new-privileges=false",
+_ALLOWED_TOP_LEVEL_KEYS = frozenset({"services"})
+_ALLOWED_SERVICE_KEYS = frozenset({
+    "build",
+    "image",
+    "x-local",
+    "command",
+    "init",
+    "stop_grace_period",
+    "working_dir",
+    "user",
+    "network_mode",
+    "read_only",
+    "ipc",
+    "cap_drop",
+    "security_opt",
+    "pids_limit",
+    "mem_limit",
+    "memswap_limit",
+    "cpus",
+    "tmpfs",
 })
+_ALLOWED_BUILD_KEYS = frozenset({"context", "dockerfile"})
+_ALLOWED_SECURITY_OPTS = frozenset({
+    "no-new-privileges:true",
+    "no-new-privileges=true",
+})
+_ALLOWED_TMPFS_FLAGS = frozenset({"rw", "ro", "noexec", "nosuid", "nodev"})
 
 
 def _benchmark_root() -> Path:
@@ -127,6 +148,80 @@ def _parse_size_bytes(value: Any, label: str, *, max_bytes: int) -> int:
     return total
 
 
+def _validate_build_rel_path(
+    value: Any,
+    base_dir: Path,
+    root_resolved: Path,
+    label: str,
+    *,
+    allow_dot: bool,
+    expect_dir: bool,
+) -> Path:
+    if not isinstance(value, str) or not value or value != value.strip():
+        raise ValueError(f"{label} must be a non-empty relative path string, got {value!r}")
+    if any(ch in value for ch in ("\x00", "\\", ":", "#", "@")):
+        raise ValueError(f"{label} contains forbidden path or URL character(s): {value!r}")
+    if os.path.isabs(value) or value.startswith("/") or value.startswith("~") or Path(value).is_absolute():
+        raise ValueError(f"{label} must be a relative path inside the sandbox directory: {value!r}")
+    parts = PurePosixPath(value).parts
+    if ".." in parts:
+        raise ValueError(f"{label} must not contain '..' traversal: {value!r}")
+    if not allow_dot and (not parts or parts == (".",)):
+        raise ValueError(f"{label} must name a file inside the sandbox directory: {value!r}")
+    if base_dir.is_symlink():
+        raise ValueError(f"{label}: base directory must not be a symlink: {base_dir}")
+    cur = base_dir
+    for part in parts:
+        if part == ".":
+            continue
+        cur = cur / part
+        if cur.is_symlink():
+            raise ValueError(f"{label} must not traverse a symlink: {value!r}")
+    resolved = cur.resolve()
+    if not resolved.is_relative_to(root_resolved):
+        raise ValueError(f"{label} escapes the sandbox directory: {value!r}")
+    try:
+        st = os.lstat(cur)
+    except OSError as exc:
+        raise ValueError(f"{label} does not exist inside the sandbox directory: {value!r}") from exc
+    if stat.S_ISLNK(st.st_mode):
+        raise ValueError(f"{label} must not be a symlink: {value!r}")
+    if expect_dir and not stat.S_ISDIR(st.st_mode):
+        raise ValueError(f"{label} must be a directory inside the sandbox directory: {value!r}")
+    if not expect_dir and not stat.S_ISREG(st.st_mode):
+        raise ValueError(f"{label} must be a regular file inside the sandbox directory: {value!r}")
+    return cur
+
+
+def _validate_build(build: Any, compose_dir: Path, compose_root: Path, where: str) -> None:
+    if not isinstance(build, dict) or not build:
+        raise ValueError(f"{where}: build must be a non-empty mapping with only 'context' and optional 'dockerfile'")
+    if not all(isinstance(k, str) for k in build):
+        raise ValueError(f"{where}: build keys must be strings")
+    extra_build = sorted(set(build) - _ALLOWED_BUILD_KEYS)
+    if extra_build:
+        raise ValueError(f"{where}: forbidden build directive(s) in hardened sandbox: {extra_build}")
+    if "context" not in build:
+        raise ValueError(f"{where}: build mapping must specify a relative 'context'")
+    context_path = _validate_build_rel_path(
+        build["context"],
+        compose_dir,
+        compose_root,
+        f"{where}: build.context",
+        allow_dot=True,
+        expect_dir=True,
+    )
+    if "dockerfile" in build:
+        _validate_build_rel_path(
+            build["dockerfile"],
+            context_path,
+            compose_root,
+            f"{where}: build.dockerfile",
+            allow_dot=False,
+            expect_dir=False,
+        )
+
+
 def _validate_tmpfs(tmpfs: Any, where: str) -> dict[str, set[str]]:
     if not isinstance(tmpfs, list) or not tmpfs or not all(isinstance(item, str) for item in tmpfs):
         raise ValueError(f"{where}: tmpfs must be a non-empty list of mount strings")
@@ -134,51 +229,77 @@ def _validate_tmpfs(tmpfs: Any, where: str) -> dict[str, set[str]]:
     for entry in tmpfs:
         target, sep, opts_raw = entry.partition(":")
         target = target.strip()
-        if not target.startswith("/") or not sep or not opts_raw.strip():
+        if (
+            not target.startswith("/")
+            or "\x00" in target
+            or ".." in PurePosixPath(target).parts
+            or not sep
+            or not opts_raw.strip()
+        ):
             raise ValueError(f"{where}: tmpfs entry must specify explicit bounded options: {entry!r}")
         if target in parsed:
             raise ValueError(f"{where}: duplicate tmpfs target {target!r}")
-        opts = {opt.strip() for opt in opts_raw.split(",") if opt.strip()}
-        if "suid" in opts or "dev" in opts:
-            raise ValueError(f"{where}: tmpfs {target!r} must not allow suid or dev")
-        if "nosuid" not in opts or "nodev" not in opts:
+        raw_opts = [opt.strip() for opt in opts_raw.split(",")]
+        if any(not opt for opt in raw_opts):
+            raise ValueError(f"{where}: tmpfs {target!r} contains an empty mount option")
+        flags: set[str] = set()
+        seen_kv: set[str] = set()
+        for opt in raw_opts:
+            if "=" not in opt:
+                opt_lc = opt.lower()
+                if opt_lc == "exec":
+                    raise ValueError(f"{where}: tmpfs {target!r} must not allow 'exec'")
+                if opt_lc not in _ALLOWED_TMPFS_FLAGS:
+                    raise ValueError(f"{where}: tmpfs {target!r} has disallowed option {opt!r}")
+                flags.add(opt_lc)
+            else:
+                key, _, val = opt.partition("=")
+                key_lc = key.strip().lower()
+                val = val.strip()
+                if key_lc in seen_kv:
+                    raise ValueError(f"{where}: tmpfs {target!r} specifies duplicate option {key_lc!r}")
+                if key_lc == "size":
+                    _parse_size_bytes(val, f"{where}: tmpfs {target!r} size", max_bytes=_MAX_TMPFS_BYTES)
+                elif key_lc in ("uid", "gid"):
+                    if not _NONROOT_ID_RE.match(val):
+                        raise ValueError(f"{where}: tmpfs {target!r} {key_lc} must be a positive non-root integer, got {val!r}")
+                elif key_lc == "mode":
+                    if not _TMPFS_MODE_RE.match(val):
+                        raise ValueError(f"{where}: tmpfs {target!r} mode must be an octal non-setuid mode, got {val!r}")
+                else:
+                    raise ValueError(f"{where}: tmpfs {target!r} has disallowed option {opt!r}")
+                seen_kv.add(key_lc)
+        if "rw" in flags and "ro" in flags:
+            raise ValueError(f"{where}: tmpfs {target!r} cannot specify both rw and ro")
+        if "nosuid" not in flags or "nodev" not in flags:
             raise ValueError(f"{where}: tmpfs {target!r} must enforce nosuid and nodev")
-        size_opts = [opt for opt in opts if opt.startswith("size=")]
-        if len(size_opts) != 1:
+        if "size" not in seen_kv:
             raise ValueError(f"{where}: tmpfs {target!r} must specify a single size=<limit> option")
-        _parse_size_bytes(size_opts[0].split("=", 1)[1], f"{where}: tmpfs {target!r} size", max_bytes=_MAX_TMPFS_BYTES)
-        parsed[target] = opts
+        parsed[target] = flags
 
     if "/tmp" not in parsed:
         raise ValueError(f"{where}: tmpfs must mount bounded /tmp")
-    if "noexec" not in parsed["/tmp"]:
-        raise ValueError(f"{where}: tmpfs /tmp must enforce noexec")
+    if "noexec" not in parsed["/tmp"] or "exec" in parsed["/tmp"]:
+        raise ValueError(f"{where}: tmpfs /tmp must enforce noexec and never allow exec")
     if "/workspace" not in parsed:
         raise ValueError(f"{where}: tmpfs must mount bounded /workspace")
     return parsed
 
 
-def _validate_service(name: str, svc: Any) -> dict[str, Any]:
+def _validate_service(name: str, svc: Any, *, compose_dir: Path, compose_root: Path) -> dict[str, Any]:
     where = f"service {name!r}"
     if not isinstance(svc, dict):
         raise ValueError(f"{where}: definition must be a mapping")
+    if not all(isinstance(k, str) for k in svc):
+        raise ValueError(f"{where}: service keys must be strings")
 
-    # Reject dangerous host escapes or incompatible directives.
-    if svc.get("privileged") not in (None, False):
-        raise ValueError(f"{where}: privileged mode is forbidden")
-    cap_add = svc.get("cap_add")
-    if cap_add not in (None, []):
-        raise ValueError(f"{where}: cap_add is forbidden in hardened sandbox")
-    for forbidden in ("volumes", "devices", "ports", "expose", "networks", "env_file", "extra_hosts"):
-        val = svc.get(forbidden)
-        if val not in (None, [], {}):
-            raise ValueError(f"{where}: {forbidden} is forbidden in hardened sandbox")
-    if svc.get("container_name") is not None:
-        raise ValueError(f"{where}: explicit container_name is forbidden")
-    for ns_field in ("pid", "uts", "cgroup", "userns_mode"):
-        ns_val = svc.get(ns_field)
-        if ns_val is not None and str(ns_val).strip().lower() == "host":
-            raise ValueError(f"{where}: {ns_field}='host' is forbidden")
+    # Strict service-level key allowlist: reject any directive not explicitly permitted.
+    extra_keys = sorted(set(svc) - _ALLOWED_SERVICE_KEYS)
+    if extra_keys:
+        raise ValueError(f"{where}: forbidden compose directive(s) in hardened sandbox: {extra_keys}")
+
+    if "build" in svc:
+        _validate_build(svc["build"], compose_dir, compose_root, where)
 
     # Mandatory containment directives.
     if svc.get("network_mode") != "none":
@@ -203,14 +324,12 @@ def _validate_service(name: str, svc: Any) -> dict[str, Any]:
         raise ValueError(f"{where}: cap_drop must include 'ALL'")
 
     security_opt = svc.get("security_opt")
-    if not isinstance(security_opt, list) or not all(isinstance(o, str) for o in security_opt):
-        raise ValueError(f"{where}: security_opt must be a list including 'no-new-privileges:true'")
-    normalized_opts = {o.strip().lower() for o in security_opt}
-    bad_opts = normalized_opts & _FORBIDDEN_SECURITY_OPTS
-    if bad_opts:
-        raise ValueError(f"{where}: forbidden security_opt directive(s): {sorted(bad_opts)}")
-    if not ({"no-new-privileges:true", "no-new-privileges=true"} & normalized_opts):
-        raise ValueError(f"{where}: security_opt must include 'no-new-privileges:true'")
+    if not isinstance(security_opt, list) or not security_opt or not all(isinstance(o, str) for o in security_opt):
+        raise ValueError(f"{where}: security_opt must be a non-empty list including 'no-new-privileges:true'")
+    normalized_opts = [o.strip().lower() for o in security_opt]
+    disallowed_opts = sorted({o for o in normalized_opts if o not in _ALLOWED_SECURITY_OPTS})
+    if disallowed_opts:
+        raise ValueError(f"{where}: disallowed security_opt directive(s): {disallowed_opts}")
 
     pids_limit = svc.get("pids_limit")
     if type(pids_limit) is not int or not (1 <= pids_limit <= _MAX_PIDS_LIMIT):
@@ -245,13 +364,17 @@ def _validate_service(name: str, svc: Any) -> dict[str, Any]:
 def validate_hardened_compose(path: str | Path) -> dict[str, Any]:
     """Strictly validate a hardened Docker Compose file; fail closed on any weakened directive."""
     compose_path = Path(path)
+    compose_dir = compose_path.parent
+    if compose_dir.is_symlink():
+        raise ValueError(f"Sandbox compose directory must not be a symlink: {compose_dir}")
     raw, _ = _read_regular_file(compose_path, max_bytes=_MAX_COMPOSE_BYTES)
     data = _load_strict_yaml(raw)
 
-    if data.get("volumes") not in (None, {}):
-        raise ValueError("Top-level volumes are forbidden in hardened compose files")
-    if data.get("networks") not in (None, {}):
-        raise ValueError("Top-level networks are forbidden in hardened compose files")
+    if not all(isinstance(k, str) for k in data):
+        raise ValueError("Hardened compose top-level keys must be strings")
+    extra_top = sorted(set(data) - _ALLOWED_TOP_LEVEL_KEYS)
+    if extra_top:
+        raise ValueError(f"Forbidden top-level compose key(s) in hardened sandbox: {extra_top}")
 
     services = data.get("services")
     if not isinstance(services, dict) or not services:
@@ -259,11 +382,14 @@ def validate_hardened_compose(path: str | Path) -> dict[str, Any]:
     if "default" not in services:
         raise ValueError("Hardened compose file must define a 'default' service")
 
+    compose_root = compose_dir.resolve()
     validated_services: dict[str, dict[str, Any]] = {}
     for svc_name, svc_def in services.items():
         if not isinstance(svc_name, str) or not svc_name.strip():
             raise ValueError(f"Invalid compose service name: {svc_name!r}")
-        validated_services[svc_name] = _validate_service(svc_name, svc_def)
+        validated_services[svc_name] = _validate_service(
+            svc_name, svc_def, compose_dir=compose_dir, compose_root=compose_root
+        )
 
     return {
         "compose_path": str(compose_path.resolve()),
