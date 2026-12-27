@@ -5,7 +5,7 @@ The open parts of [OutcomeRouter](https://outcomerouter.ai), a market for checke
 | Folder | What it is |
 | --- | --- |
 | [`benchmarks/open-harness-bench`](benchmarks/open-harness-bench) | **Open Harness Bench**: 539 coding task IDs (515 reference-qualified, 24 quarantined), their checks and an [Inspect](https://inspect.aisi.org.uk/) eval. The same task format and check rules OutcomeRouter uses. |
-| [`formal`](formal) | A TLA+ model of settlement, checked with TLC: no payment without every check passing, approval binds to one contract version, settlement at most once. |
+| [`formal`](formal) | Bounded TLA+ models of settlement (`Settlement.tla`) and clarification (`Clarification.tla`), checked with TLC (`check_settlement.py`, `check_clarification.py`): payment follows passing checks and current approval version, evidence matches tenant scope and revision, and effects occur at most once. |
 | [`interface`](interface) | How agents talk to OutcomeRouter: the agent interface (`agents.yaml`), example contracts (`examples.yaml`), the OpenAPI spec and the A2A agent card. |
 | [`glossary`](glossary) | Every term, with an example. |
 

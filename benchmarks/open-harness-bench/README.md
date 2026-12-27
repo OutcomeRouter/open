@@ -86,7 +86,15 @@ Open either sample in Inspect to see the check names, output, and verdict. Follo
 
 The solver runs a configured shell command in a fresh copy of the starting files. The worker prompt includes the visible checks. Before scoring, the harness restores the original files named in `protect`. The scorer runs checks in order and stops at the first failure. A pass requires every check to succeed.
 
-The local runner executes with the user's permissions. Use trusted workers and task commands. Withheld checks are omitted from the prompt but remain readable in this public checkout. A spec digest identifies the contents of `spec.toml`. Record the Git commit as well to identify the versions of the fixtures and scorer.
+By default, `-T sandbox=local` executes with the user's permissions—use it only for trusted local workers and task commands. For OS-level container containment (Wave 4), build [`sandbox/Dockerfile.hardened`](sandbox/Dockerfile.hardened) and pass `-T sandbox=hardened-docker` to `orbench_eval.py@outcome` or `orbench_eval.py@suite`. [`orbench/sandbox.py`](orbench/sandbox.py) validates [`sandbox/compose.hardened.yaml`](sandbox/compose.hardened.yaml) fail-closed before launching, requiring non-root `65532:65532`, `read_only: true`, `network_mode: none`, `cap_drop: [ALL]`, `no-new-privileges:true`, `ipc: none`, `init: true`, bounded CPU/memory/PID limits, and bounded `tmpfs` `/tmp` (`noexec,nosuid,nodev`) and `/workspace` (`nosuid,nodev`), while rejecting host bind mounts, ports, devices, `privileged`, or `cap_add`. Specs declaring `sandbox = "hardened-docker"` refuse downgrade to `local`, and `tools/compare.py` enforces matching `sandbox_compose_sha256` across paired arms:
+
+```sh
+docker build -f sandbox/Dockerfile.hardened -t ohb-hardened-sandbox:local sandbox
+inspect eval orbench_eval.py@outcome -T spec=examples/fizzbuzz/spec.toml \
+  -T agent=demo-good -T sandbox=hardened-docker --model mockllm/model --log-dir "$ORBENCH_HOME/logs"
+```
+
+Withheld checks are omitted from the prompt but remain readable in this public checkout. A spec digest identifies the contents of `spec.toml`. Record the Git commit as well to identify the versions of the fixtures and scorer.
 
 ## Compare agent setups
 
@@ -215,9 +223,11 @@ one independent group.
 
 The runner also checks the source-fixture digest before worker execution, before
 and after scoring, and refuses symlinks in fixture directories. This is
-**accidental integrity drift detection**, not a security boundary: the trusted
-local worker retains user permissions, can read public oracles and is not safe
-for adversarial or untrusted code.
+**accidental integrity drift detection**, not a security boundary on its own:
+default `local` mode retains user permissions and is only for trusted local
+workers. Use `-T sandbox=hardened-docker` (`sandbox/compose.hardened.yaml`) for
+unprivileged, read-only, network-disabled container isolation, noting that
+public fixtures and withheld checks still reside in this public checkout.
 
 ### Canonical-reference qualification (experimental)
 
@@ -275,7 +285,10 @@ execution environment, and must not be used with untrusted code.
 
 Before presenting this as a general capability benchmark, create genuinely
 evaluator-private, freshly authored cases, group by semantic family, freeze
-baselines, and execute workers and verifiers in separate isolated environments.
+baselines, and separate verifier execution from the worker sandbox on those
+private tasks (the Wave 4 `-T sandbox=hardened-docker` profile isolates workers
+in a non-root, read-only, network-disabled container, while public tasks and
+withheld checks still live in this public checkout).
 Repeat paired model/harness experiments on that corpus and report uncertainty,
 actual usage, missing attempts, and negative results. The archived replays
 remain historical experimental evidence only.
