@@ -472,6 +472,41 @@ class CliTests(unittest.TestCase):
         for name in ("socket", "urllib", "http", "requests", "anthropic", "openai", "subprocess"):
             self.assertNotRegex(source, rf"(?m)^\s*(import|from)\s+{name}\b")
 
+    def test_symlink_fifo_inputs_and_symlink_outputs_rejected_without_clobbering_tmp(self):
+        import os
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            real_dev = root / "real_dev.json"
+            real_dev.write_text(json.dumps(DEV), encoding="utf-8")
+            sym_dev = root / "sym_dev.json"
+            sym_dev.symlink_to(real_dev)
+            fifo_dev = root / "fifo_dev.json"
+            os.mkfifo(fifo_dev)
+
+            with self.assertRaises(rds.StudyError):
+                rds.read_json(sym_dev)
+            with self.assertRaises(rds.StudyError):
+                rds.read_json(fifo_dev)
+            self.assertEqual(rds.main(["freeze", "--dev", str(sym_dev)]), 2)
+            self.assertEqual(rds.main(["freeze", "--dev", str(fifo_dev)]), 2)
+
+            # Symlink --out rejected with exit 2 and target untouched.
+            victim = root / "victim.json"
+            victim.write_text("KEEP", encoding="utf-8")
+            sym_out = root / "out.json"
+            sym_out.symlink_to(victim)
+            self.assertEqual(rds.main(["freeze", "--dev", str(real_dev), "--out", str(sym_out)]), 2)
+            self.assertEqual(victim.read_text(encoding="utf-8"), "KEEP")
+
+            # Pre-existing predictable "<out>.tmp" symlink must NOT be followed or clobbered!
+            real_out = root / "frozen.json"
+            predictable_tmp = root / "frozen.json.tmp"
+            predictable_tmp.symlink_to(victim)
+            self.assertEqual(rds.main(["freeze", "--dev", str(real_dev), "--out", str(real_out)]), 0)
+            self.assertEqual(victim.read_text(encoding="utf-8"), "KEEP")
+            self.assertTrue(real_out.is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

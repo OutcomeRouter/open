@@ -1945,5 +1945,620 @@ class Wave4HardenedDockerSandbox(unittest.TestCase):
         self.assertEqual(leftover, "")
 
 
+class Round2SecurityHardening(unittest.TestCase):
+    def _base_compose_dict(self) -> dict:
+        import yaml
+        from orbench.sandbox import hardened_docker_compose_path
+
+        return yaml.safe_load(hardened_docker_compose_path().read_text())
+
+    def _write_yaml(self, root: Path, name: str, data: dict) -> Path:
+        import yaml
+
+        p = root / name
+        p.write_text(yaml.safe_dump(data, sort_keys=False))
+        return p
+
+    def test_r2_1_run_check_isolates_env_home_pgid_and_selectively_preserves_verify_judge(self):
+        import time
+
+        def _pid_alive(pid: int) -> bool:
+            try:
+                os.kill(pid, 0)
+                return True
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                return True
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            outside = root / "outside"
+            outside.mkdir()
+
+            # 1. Both parsed Python checks and bash -c checks strip host secrets, unset
+            #    loader vars, isolate HOME/TMPDIR/XDG_* under .orbench/check-env/ (even if
+            #    an agent planted a symlink there), and reap background processes in pgid.
+            task = root / "task"
+            (task / "work").mkdir(parents=True)
+            py_probe = (
+                "python3 -c 'import json, os, subprocess; "
+                "p = subprocess.Popen([\"sleep\", \"60\"]); "
+                "open(\"py_bg.pid\", \"w\").write(str(p.pid)); "
+                "keys = [\"HOME\", \"TMPDIR\", \"XDG_CONFIG_HOME\", \"XDG_CACHE_HOME\", "
+                "\"AWS_SECRET_ACCESS_KEY\", \"GITHUB_TOKEN\", \"GH_TOKEN\", \"ANTHROPIC_API_KEY\", "
+                "\"OPENAI_API_KEY\", \"GEMINI_API_KEY\", \"OR_VERIFIER_TOKEN\", \"OR_JUDGE_CMD\", "
+                "\"OR_NOTIFY_CMD\", \"ORBENCH_HOME\"]; "
+                "loaders = [\"LD_PRELOAD\", \"LD_LIBRARY_PATH\", \"DYLD_INSERT_LIBRARIES\", "
+                "\"DYLD_LIBRARY_PATH\", \"BASH_ENV\", \"ENV\", \"PYTHONPATH\", \"PYTHONSTARTUP\", "
+                "\"PYTHONINSPECT\", \"PYTHONHOME\"]; "
+                "open(\"py_env.json\", \"w\").write(json.dumps({"
+                "\"vals\": {k: os.environ.get(k) for k in keys}, "
+                "\"loaders_present\": [k for k in loaders if k in os.environ]}))'"
+            )
+            sh_probe = (
+                "sleep 60 >/dev/null 2>&1 & echo $! > sh_bg.pid; "
+                "python3 -c 'import json, os; "
+                "keys = [\"HOME\", \"TMPDIR\", \"XDG_CONFIG_HOME\", \"XDG_CACHE_HOME\", "
+                "\"AWS_SECRET_ACCESS_KEY\", \"GITHUB_TOKEN\", \"ANTHROPIC_API_KEY\", "
+                "\"OR_VERIFIER_TOKEN\", \"OR_JUDGE_CMD\"]; "
+                "loaders = [\"LD_PRELOAD\", \"LD_LIBRARY_PATH\", \"DYLD_INSERT_LIBRARIES\", "
+                "\"DYLD_LIBRARY_PATH\", \"BASH_ENV\", \"ENV\", \"PYTHONPATH\", \"PYTHONSTARTUP\", "
+                "\"PYTHONINSPECT\", \"PYTHONHOME\"]; "
+                "open(\"sh_env.json\", \"w\").write(json.dumps({"
+                "\"vals\": {k: os.environ.get(k) for k in keys}, "
+                "\"loaders_present\": [k for k in loaders if k in os.environ]}))'"
+            )
+            (task / "spec.toml").write_text(
+                'type = "code"\ntask = "x"\nworkdir = "work"\n'
+                f'[[checks]]\nname = "py"\nlevel = "tested"\ncmd = {json.dumps(py_probe)}\n'
+                f'[[checks]]\nname = "sh"\nlevel = "tested"\ncmd = {json.dumps(sh_probe)}\n'
+            )
+            spec = orc.load_spec(str(task / "spec.toml"))
+            sb_dir = root / "sb"
+            (sb_dir / ".orbench").mkdir(parents=True)
+            (sb_dir / ".orbench" / "check-env").symlink_to(outside)
+
+            injected = {
+                "AWS_SECRET_ACCESS_KEY": "aws-secret",
+                "GITHUB_TOKEN": "ghp-secret",
+                "GH_TOKEN": "gh-secret",
+                "ANTHROPIC_API_KEY": "sk-ant-secret",
+                "OPENAI_API_KEY": "sk-openai-secret",
+                "GEMINI_API_KEY": "gem-secret",
+                "OR_VERIFIER_TOKEN": "ver-secret",
+                "OR_VERIFIER_ALLOW_LOCALHOST_HTTP": "1",
+                "OR_JUDGE_CMD": "echo spoof",
+                "OR_NOTIFY_CMD": "echo notify",
+                "ORBENCH_HOME": "/tmp/evil-home",
+                "LD_PRELOAD": "/nonexistent/lib.so",
+                "LD_LIBRARY_PATH": "/tmp/evil-ld",
+                "DYLD_INSERT_LIBRARIES": "/nonexistent/lib.dylib",
+                "DYLD_LIBRARY_PATH": "/tmp/evil-dyld",
+                "BASH_ENV": "/tmp/evil-bash-env.sh",
+                "ENV": "/tmp/evil-env.sh",
+                "PYTHONPATH": "/tmp/evil-pypath",
+                "PYTHONSTARTUP": "/tmp/evil-startup.py",
+                "PYTHONINSPECT": "1",
+                "PYTHONHOME": "/tmp/evil-pyhome",
+            }
+            state = SimpleNamespace(metadata={"fixture_sha256": prov.task_identity(spec), "agent_status": "completed"})
+            with mock.patch.dict(os.environ, injected), \
+                    mock.patch.object(oe, "sandbox", return_value=LocalDirSandbox(sb_dir)):
+                score = asyncio.run(oe.spec_checks(spec, None)(state, None))
+            self.assertEqual(score.value, CORRECT, score.metadata)
+            self.assertFalse((sb_dir / ".orbench" / "check-env").is_symlink())
+            sb_real = str(sb_dir.resolve())
+            for fname in ("py_env.json", "sh_env.json"):
+                seen = json.loads((sb_dir / fname).read_text())
+                self.assertEqual(seen["loaders_present"], [], fname)
+                for dkey in ("HOME", "TMPDIR", "XDG_CONFIG_HOME", "XDG_CACHE_HOME"):
+                    self.assertTrue(
+                        seen["vals"][dkey].startswith(sb_real + "/.orbench/check-env/"),
+                        (fname, dkey, seen["vals"][dkey]),
+                    )
+                for skey in ("AWS_SECRET_ACCESS_KEY", "GITHUB_TOKEN", "ANTHROPIC_API_KEY",
+                             "OR_VERIFIER_TOKEN", "OR_JUDGE_CMD"):
+                    self.assertIsNone(seen["vals"][skey], (fname, skey))
+            time.sleep(0.1)
+            for pid_name in ("py_bg.pid", "sh_bg.pid"):
+                pid = int((sb_dir / pid_name).read_text().strip())
+                self.assertFalse(_pid_alive(pid), f"Background process {pid} from {pid_name} survived check")
+
+            # 2. Candidate relative ./tools/verify.py and shell-chained verify.py get NO verifier creds.
+            self.assertEqual(oe._check_env_profile(oe._parse_python_check("python3 tools/verify.py https://x f")), "default")
+            verify_abs = str((ROOT / "tools" / "verify.py").resolve())
+            judge_abs = str((ROOT / "tools" / "judge.py").resolve())
+            self.assertEqual(
+                oe._check_env_profile(oe._parse_python_check(f"python3 {verify_abs} https://x f && env")),
+                "default",
+            )
+            self.assertEqual(
+                oe._check_env_profile(oe._parse_python_check(f"{sys.executable} {verify_abs} https://x f")),
+                "verify",
+            )
+            self.assertEqual(
+                oe._check_env_profile(oe._parse_python_check(f"{sys.executable} {judge_abs} --rubric ok f")),
+                "judge",
+            )
+
+            # 3. End-to-end: explicit repo tools/verify.py preserves OR_VERIFIER_* while stripping other secrets.
+            seen_verify_auth = {}
+
+            class VerifyHandler(BaseHTTPRequestHandler):
+                def do_POST(self):
+                    length = int(self.headers.get("Content-Length", "0"))
+                    if length:
+                        self.rfile.read(length)
+                    seen_verify_auth["auth"] = self.headers.get("Authorization")
+                    body = json.dumps({"pass": True, "evidence": "verified"}).encode()
+                    self.send_response(200)
+                    self.send_header("Content-Type", "application/json")
+                    self.end_headers()
+                    self.wfile.write(body)
+
+                def log_message(self, *args):
+                    pass
+
+            srv = HTTPServer(("127.0.0.1", 0), VerifyHandler)
+            port = srv.server_address[1]
+            t_srv = threading.Thread(target=srv.serve_forever, daemon=True)
+            t_srv.start()
+            try:
+                v_task = root / "v_task"
+                (v_task / "work").mkdir(parents=True)
+                (v_task / "spec.toml").write_text(
+                    'type = "code"\ntask = "x"\nworkdir = "work"\n'
+                    '[[checks]]\nname = "verify"\nlevel = "verified"\n'
+                    f'cmd = {json.dumps(f"{sys.executable} {verify_abs} http://127.0.0.1:{port}/v out.txt")}\n'
+                )
+                v_spec = orc.load_spec(str(v_task / "spec.toml"))
+                v_sb = root / "v_sb"
+                v_sb.mkdir()
+                (v_sb / "out.txt").write_text("deliverable")
+                v_state = SimpleNamespace(
+                    metadata={"fixture_sha256": prov.task_identity(v_spec), "agent_status": "completed"}
+                )
+                with mock.patch.dict(os.environ, {
+                    "OR_VERIFIER_TOKEN": "tok-123",
+                    "OR_VERIFIER_ALLOW_LOCALHOST_HTTP": "1",
+                    "GITHUB_TOKEN": "gh-secret",
+                }), mock.patch.object(oe, "sandbox", return_value=LocalDirSandbox(v_sb)):
+                    v_score = asyncio.run(oe.spec_checks(v_spec, None)(v_state, None))
+                self.assertEqual(v_score.value, CORRECT, v_score.metadata)
+                self.assertEqual(seen_verify_auth.get("auth"), "Bearer tok-123")
+            finally:
+                srv.shutdown()
+                srv.server_close()
+
+            # 4. End-to-end: explicit repo tools/judge.py preserves OR_JUDGE_CMD & provider creds, strips others.
+            j_task = root / "j_task"
+            (j_task / "work").mkdir(parents=True)
+            (j_task / "spec.toml").write_text(
+                'type = "code"\ntask = "x"\nworkdir = "work"\n'
+                '[[checks]]\nname = "judge"\nlevel = "judged"\n'
+                f'cmd = {json.dumps(f"{sys.executable} {judge_abs} --rubric ok report.md")}\n'
+            )
+            j_spec = orc.load_spec(str(j_task / "spec.toml"))
+            j_sb = root / "j_sb"
+            j_sb.mkdir()
+            (j_sb / "report.md").write_text("clean report")
+            j_probe = (
+                "python3 -c 'import json, os; "
+                "assert os.environ.get(\"ANTHROPIC_API_KEY\") == \"ant-key-ok\"; "
+                "assert os.environ.get(\"OR_VERIFIER_TOKEN\") is None; "
+                "assert os.environ.get(\"GITHUB_TOKEN\") is None; "
+                "assert os.environ.get(\"AWS_SECRET_ACCESS_KEY\") is None; "
+                "print(json.dumps({\"pass\": True, \"reason\": \"ok\"}))'"
+            )
+            j_state = SimpleNamespace(
+                metadata={"fixture_sha256": prov.task_identity(j_spec), "agent_status": "completed"}
+            )
+            with mock.patch.dict(os.environ, {
+                "OR_JUDGE_CMD": j_probe,
+                "ANTHROPIC_API_KEY": "ant-key-ok",
+                "OR_VERIFIER_TOKEN": "ver-secret",
+                "GITHUB_TOKEN": "gh-secret",
+                "AWS_SECRET_ACCESS_KEY": "aws-secret",
+            }), mock.patch.object(oe, "sandbox", return_value=LocalDirSandbox(j_sb)):
+                j_score = asyncio.run(oe.spec_checks(j_spec, None)(j_state, None))
+            self.assertEqual(j_score.value, CORRECT, j_score.metadata)
+
+    def test_r2_2_validate_hardened_compose_blocks_interpolation_and_unvalidated_fields(self):
+        from orbench.sandbox import validate_hardened_compose
+
+        reject_mutations = [
+            ("interp_image_braces", lambda d: d["services"]["default"].__setitem__("image", "ohb:${TAG}")),
+            ("interp_image_dollar", lambda d: d["services"]["default"].__setitem__("image", "ohb:$TAG")),
+            ("interp_working_dir", lambda d: d["services"]["default"].__setitem__("working_dir", "${WD:-/workspace}")),
+            ("interp_tmpfs", lambda d: d["services"]["default"].__setitem__(
+                "tmpfs", ["/tmp:rw,noexec,nosuid,nodev,size=${SZ}", "/workspace:rw,nosuid,nodev,size=256m"]
+            )),
+            ("interp_key", lambda d: d["services"].__setitem__("svc_${X}", copy.deepcopy(d["services"]["default"]))),
+            ("bad_svc_name_dash", lambda d: d["services"].__setitem__("-bad", copy.deepcopy(d["services"]["default"]))),
+            ("bad_svc_name_space", lambda d: d["services"].__setitem__("bad name", copy.deepcopy(d["services"]["default"]))),
+            ("bad_svc_name_slash", lambda d: d["services"].__setitem__("a/b", copy.deepcopy(d["services"]["default"]))),
+            ("missing_x_local", lambda d: d["services"]["default"].pop("x-local")),
+            ("false_x_local", lambda d: d["services"]["default"].__setitem__("x-local", False)),
+            ("string_x_local", lambda d: d["services"]["default"].__setitem__("x-local", "true")),
+            ("missing_build_and_image", lambda d: (d["services"]["default"].pop("build"), d["services"]["default"].pop("image"))),
+            ("image_leading_dash", lambda d: d["services"]["default"].__setitem__("image", "--privileged")),
+            ("image_dotdot", lambda d: d["services"]["default"].__setitem__("image", "repo/../evil:1")),
+            ("image_whitespace", lambda d: d["services"]["default"].__setitem__("image", "python:3.12 slim")),
+            ("image_control_char", lambda d: d["services"]["default"].__setitem__("image", "python:3.12\n")),
+            ("image_non_string", lambda d: d["services"]["default"].__setitem__("image", 123)),
+            ("working_dir_root", lambda d: d["services"]["default"].__setitem__("working_dir", "/")),
+            ("working_dir_tmp", lambda d: d["services"]["default"].__setitem__("working_dir", "/tmp")),
+            ("command_shell_str", lambda d: d["services"]["default"].__setitem__("command", "tail -f /dev/null")),
+            ("command_arbitrary", lambda d: d["services"]["default"].__setitem__("command", ["sh", "-c", "id"])),
+            ("command_sleep_num", lambda d: d["services"]["default"].__setitem__("command", ["sleep", "300"])),
+            ("stop_grace_too_high_s", lambda d: d["services"]["default"].__setitem__("stop_grace_period", "61s")),
+            ("stop_grace_too_high_m", lambda d: d["services"]["default"].__setitem__("stop_grace_period", "2m")),
+            ("stop_grace_zero", lambda d: d["services"]["default"].__setitem__("stop_grace_period", "0s")),
+            ("stop_grace_hours", lambda d: d["services"]["default"].__setitem__("stop_grace_period", "1h")),
+            ("stop_grace_int", lambda d: d["services"]["default"].__setitem__("stop_grace_period", 5)),
+            ("cap_drop_extra", lambda d: d["services"]["default"].__setitem__("cap_drop", ["ALL", "NET_RAW"])),
+            ("cap_drop_empty_str", lambda d: d["services"]["default"].__setitem__("cap_drop", ["ALL", ""])),
+            ("tmpfs_extra_target", lambda d: d["services"]["default"]["tmpfs"].append("/var/tmp:rw,noexec,nosuid,nodev,size=16m")),
+            ("tmpfs_trailing_space_target", lambda d: d["services"]["default"].__setitem__(
+                "tmpfs", ["/tmp :rw,noexec,nosuid,nodev,size=128m", "/workspace:rw,nosuid,nodev,size=256m"]
+            )),
+        ]
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            (root / "Dockerfile.hardened").write_text("FROM scratch\n")
+            for label, mutate in reject_mutations:
+                with self.subTest(reject=label):
+                    data = self._base_compose_dict()
+                    mutate(data)
+                    p = self._write_yaml(root, f"{label}.yaml", data)
+                    with self.assertRaises(ValueError):
+                        validate_hardened_compose(p)
+
+            # Valid allowlisted variants pass: sleep infinity, 500ms / 60s / 1m, digest-pinned image.
+            ok_data = self._base_compose_dict()
+            ok_data["services"]["default"]["command"] = ["sleep", "infinity"]
+            ok_data["services"]["default"]["stop_grace_period"] = "500ms"
+            ok_data["services"]["default"]["image"] = (
+                "python:3.12-slim@sha256:" + "a" * 64
+            )
+            validate_hardened_compose(self._write_yaml(root, "ok_variant.yaml", ok_data))
+            ok_data["services"]["default"]["stop_grace_period"] = "1m"
+            validate_hardened_compose(self._write_yaml(root, "ok_1m.yaml", ok_data))
+
+    def test_r2_3_hardened_docker_spec_dir_staging_cleanup_and_container_reaper(self):
+        import signal
+
+        # Part A: Test _CONTAINER_REAPER_SCRIPT logic against a synthetic /proc tree.
+        ns: dict = {}
+        exec(compile(oe._CONTAINER_REAPER_SCRIPT, "<reaper>", "exec"), ns, ns)
+        reap_fn = ns["_reap"]
+
+        def _make_proc_entry(proc_root: Path, pid: int, *, state: str, ppid: int, starttime: int, cmdline: bytes):
+            pdir = proc_root / str(pid)
+            pdir.mkdir(parents=True, exist_ok=True)
+            # /proc/<pid>/stat: pid (comm) state ppid pgrp session tty tpgid flags minflt cminflt majflt cmajflt utime stime cutime cstime priority nice num_threads itrealvalue starttime
+            fields = [state, str(ppid)] + ["0"] * 17 + [str(starttime)]
+            (pdir / "stat").write_bytes(f"{pid} (proc{pid}) {' '.join(fields)}\n".encode())
+            (pdir / "cmdline").write_bytes(cmdline)
+
+        with tempfile.TemporaryDirectory() as td:
+            proc_root = Path(td) / "proc"
+            proc_root.mkdir()
+            my_uid = os.getuid()
+            # PID 1 (init)
+            _make_proc_entry(proc_root, 1, state="S", ppid=0, starttime=1, cmdline=b"/sbin/docker-init\x00")
+            # Real entrypoint keepalive (earliest starttime)
+            _make_proc_entry(proc_root, 7, state="S", ppid=1, starttime=10, cmdline=b"tail\x00-f\x00/dev/null\x00")
+            # Reaper parent and reaper itself
+            _make_proc_entry(proc_root, 50, state="S", ppid=1, starttime=100, cmdline=b"sh\x00")
+            _make_proc_entry(proc_root, 51, state="R", ppid=50, starttime=101, cmdline=b"python3\x00")
+            # Zombie process (ignored)
+            _make_proc_entry(proc_root, 60, state="Z", ppid=1, starttime=80, cmdline=b"dead\x00")
+            # Rogue setsid() survivor AND rogue decoy tail -f /dev/null (later starttime)
+            _make_proc_entry(proc_root, 70, state="S", ppid=1, starttime=50, cmdline=b"python3\x00evil.py\x00")
+            _make_proc_entry(proc_root, 71, state="S", ppid=1, starttime=55, cmdline=b"tail\x00-f\x00/dev/null\x00")
+
+            signals_sent: list[tuple[int, int]] = []
+
+            def fake_kill(pid: int, sig: int):
+                signals_sent.append((pid, sig))
+                if sig == signal.SIGKILL:
+                    import shutil
+                    shutil.rmtree(proc_root / str(pid), ignore_errors=True)
+
+            rc = reap_fn(str(proc_root), my_pid=51, my_uid=my_uid, kill_fn=fake_kill, sleep_fn=lambda _: None)
+            self.assertEqual(rc, 0)
+            # Both rogue 70 and decoy tail 71 must be SIGSTOP'd BEFORE either is SIGKILL'd!
+            self.assertEqual(
+                signals_sent,
+                [
+                    (70, signal.SIGSTOP),
+                    (71, signal.SIGSTOP),
+                    (70, signal.SIGKILL),
+                    (71, signal.SIGKILL),
+                ],
+            )
+            # PID 1, real entrypoint 7, ancestor 50, reaper 51 were never touched.
+            killed_pids = {p for p, _ in signals_sent}
+            self.assertTrue(killed_pids.isdisjoint({1, 7, 50, 51, 60}))
+
+            # Persistent survivor fails closed with rc == 1
+            _make_proc_entry(proc_root, 99, state="S", ppid=1, starttime=60, cmdline=b"unkillable\x00")
+            rc_fail = reap_fn(
+                str(proc_root), my_pid=51, my_uid=my_uid, kill_fn=lambda p, s: None, sleep_fn=lambda _: None, max_rounds=2
+            )
+            self.assertEqual(rc_fail, 1)
+
+        # Part B: Test hardened-docker {spec_dir} staging, execution, cleanup, and reaper ordering.
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            task = root / "task"
+            (task / "work").mkdir(parents=True)
+            (task / "checks").mkdir(parents=True)
+            (task / "helpers").mkdir(parents=True)
+            (task / "work" / "solution.py").write_text("def f(x):\n    return x * 3\n")
+            (task / "helpers" / "const.py").write_text("MULT = 3\n")
+            (task / "checks" / "hidden.py").write_text(
+                "import os, sys\n"
+                "from pathlib import Path\n"
+                "sys.path.append(os.getcwd())\n"
+                "sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'helpers'))\n"
+                "from const import MULT\n"
+                "from solution import f\n"
+                "assert f(4) == 4 * MULT\n"
+            )
+            (task / "spec.toml").write_text(
+                'type = "code"\ntask = "x"\nworkdir = "work"\nsandbox = "hardened-docker"\n'
+                'protect = ["solution.py"]\n'
+                '[[checks]]\nname = "hidden"\nlevel = "tested"\nwithheld = true\n'
+                'cmd = "python3 {spec_dir}/checks/hidden.py"\n'
+            )
+            spec = orc.load_spec(str(task / "spec.toml"))
+
+            fake_container_root = root / "container_fs"
+            fake_workspace = fake_container_root / "workspace"
+            fake_workspace.mkdir(parents=True)
+            (fake_workspace / "solution.py").write_text("def f(x):\n    return 0\n")
+
+            events: list[str] = []
+            staged_paths: list[str] = []
+
+            class FakeHardenedDockerSandbox(LocalDirSandbox):
+                def __init__(self, workdir: Path, fs_root: Path):
+                    super().__init__(workdir)
+                    self.fs_root = fs_root
+
+                async def write_file(self, path: str, content: str | bytes) -> None:
+                    if path.startswith("/tmp/.orbench-spec-"):
+                        staged_paths.append(path)
+                        dst = Path(path)
+                    else:
+                        dst = self.workdir / path
+                    dst.parent.mkdir(parents=True, exist_ok=True)
+                    if isinstance(content, bytes):
+                        dst.write_bytes(content)
+                    else:
+                        dst.write_text(content)
+
+                async def exec(self, cmd: list[str], input: str | None = None, timeout: int | None = None,
+                               env: dict[str, str] | None = None):
+                    if oe._CONTAINER_REAPER_SCRIPT in cmd:
+                        events.append("reap")
+                        return SimpleNamespace(returncode=0, stdout="", stderr="")
+                    if oe._CLEAN_PROTECT_SCRIPT in cmd:
+                        events.append("protect")
+                    elif oe._CHECK_PGID_WRAPPER in cmd:
+                        events.append("check")
+                    elif oe._CLEAN_STAGED_SPEC_SCRIPT in cmd:
+                        events.append("cleanup_spec")
+                    return await super().exec(cmd, input=input, timeout=timeout, env=env)
+
+            state = SimpleNamespace(
+                metadata={
+                    "fixture_sha256": prov.task_identity(spec),
+                    "agent_status": "completed",
+                    "sandbox": "hardened-docker",
+                }
+            )
+            fake_sb = FakeHardenedDockerSandbox(fake_workspace, fake_container_root)
+            with mock.patch.object(oe, "sandbox", return_value=fake_sb):
+                score = asyncio.run(oe.spec_checks(spec, None)(state, None))
+            self.assertEqual(score.value, CORRECT, score.metadata)
+            # Verify ordering: reaper runs BEFORE protect restore, which runs BEFORE check, then cleanup!
+            self.assertEqual(events, ["reap", "protect", "check", "cleanup_spec"])
+            # Verify work/ was NOT staged into /tmp/.orbench-spec-*, while checks/ and helpers/ were.
+            self.assertTrue(any(p.endswith("/checks/hidden.py") for p in staged_paths), staged_paths)
+            self.assertTrue(any(p.endswith("/helpers/const.py") for p in staged_paths), staged_paths)
+            self.assertFalse(any("/work/" in p for p in staged_paths), staged_paths)
+            # Verify staged directory was deleted in finally:
+            staged_root_dir = Path(staged_paths[0]).parents[1]
+            self.assertTrue(str(staged_root_dir).startswith("/tmp/.orbench-spec-"))
+            self.assertFalse(staged_root_dir.exists())
+
+            # Reaper failure fails closed (raises RuntimeError before running checks)
+            class FailingReaperSandbox(FakeHardenedDockerSandbox):
+                async def exec(self, cmd: list[str], **kwargs):
+                    if oe._CONTAINER_REAPER_SCRIPT in cmd:
+                        return SimpleNamespace(returncode=1, stdout="", stderr="survivor pid 99")
+                    return await super().exec(cmd, **kwargs)
+
+            with mock.patch.object(oe, "sandbox", return_value=FailingReaperSandbox(fake_workspace, fake_container_root)):
+                with self.assertRaisesRegex(RuntimeError, "reaper failed"):
+                    asyncio.run(oe.spec_checks(spec, None)(state, None))
+
+    def test_r2_4_task_identity_hashes_extra_subdirs_and_nested_workdir_siblings(self):
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # Case 1: Extra sibling subdirectory under spec_dir
+            t1 = root / "t1"
+            (t1 / "work").mkdir(parents=True)
+            (t1 / "helpers").mkdir(parents=True)
+            (t1 / "helpers" / "oracle.py").write_text("VAL = 1\n")
+            (t1 / "spec.toml").write_text(
+                'type = "code"\ntask = "x"\nworkdir = "work"\n[[checks]]\nname = "c"\ncmd = "true"\n'
+            )
+            s1 = orc.load_spec(str(t1 / "spec.toml"))
+            h1 = prov.task_identity(s1)
+            (t1 / "helpers" / "oracle.py").write_text("VAL = 2\n")
+            h2 = prov.task_identity(s1)
+            self.assertNotEqual(h1, h2)
+
+            # Symlink inside extra subdir rejected
+            (t1 / "helpers" / "sym.py").symlink_to(t1 / "spec.toml")
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                prov.task_identity(s1)
+            (t1 / "helpers" / "sym.py").unlink()
+
+            # FIFO inside extra subdir rejected
+            os.mkfifo(t1 / "helpers" / "pipe")
+            with self.assertRaisesRegex(ValueError, "regular file"):
+                prov.task_identity(s1)
+
+            # Case 2: Nested workdir = "sub/work" hashes sibling files/dirs under sub/ without double-hashing work/
+            t2 = root / "t2"
+            (t2 / "sub" / "work").mkdir(parents=True)
+            (t2 / "sub" / "work" / "sol.py").write_text("x = 1\n")
+            (t2 / "sub" / "helper.py").write_text("H = 1\n")
+            (t2 / "sub" / "more").mkdir(parents=True)
+            (t2 / "sub" / "more" / "data.txt").write_text("a\n")
+            (t2 / "spec.toml").write_text(
+                'type = "code"\ntask = "x"\nworkdir = "sub/work"\n[[checks]]\nname = "c"\ncmd = "true"\n'
+            )
+            s2 = orc.load_spec(str(t2 / "spec.toml"))
+            n1 = prov.task_identity(s2)
+            (t2 / "sub" / "helper.py").write_text("H = 2\n")
+            n2 = prov.task_identity(s2)
+            self.assertNotEqual(n1, n2)
+            (t2 / "sub" / "more" / "data.txt").write_text("b\n")
+            n3 = prov.task_identity(s2)
+            self.assertNotEqual(n2, n3)
+
+    def test_r2_8_dockerfile_hardened_pins_base_image_digest(self):
+        import re
+
+        dockerfile = ROOT / "sandbox" / "Dockerfile.hardened"
+        from_lines = [
+            line.strip()
+            for line in dockerfile.read_text(encoding="utf-8").splitlines()
+            if line.strip().upper().startswith("FROM ")
+        ]
+        self.assertEqual(len(from_lines), 1)
+        self.assertRegex(from_lines[0], r"^FROM python:3\.12-slim@sha256:[0-9a-f]{64}$")
+
+    def test_r2_9_judge_live_reader_fail_closed_and_verify_total_redirect_cap(self):
+        import signal
+        import time
+
+        # 1. judge._run_judge_command: on overflow, reader calls os.killpg directly without
+        #    calling _kill_process_group / proc.wait() from the reader thread.
+        kill_threads: list[int] = []
+        wait_threads: list[int] = []
+        main_tid = threading.get_ident()
+        real_killpg = os.killpg
+        real_wait = subprocess.Popen.wait
+
+        def spy_killpg(pgid, sig):
+            kill_threads.append(threading.get_ident())
+            return real_killpg(pgid, sig)
+
+        def spy_wait(self_proc, *a, **kw):
+            wait_threads.append(threading.get_ident())
+            return real_wait(self_proc, *a, **kw)
+
+        with tempfile.TemporaryDirectory() as td:
+            with mock.patch.object(judge.os, "killpg", side_effect=spy_killpg), \
+                    mock.patch.object(subprocess.Popen, "wait", spy_wait):
+                rc, out, overflowed = judge._run_judge_command(
+                    "python3 -c 'print(\"x\" * 500)'", "prompt", td, timeout=5, max_output_bytes=64
+                )
+            self.assertTrue(overflowed)
+            self.assertEqual(out, "")
+            # proc.wait() MUST only ever run on the main thread, never concurrently from reader threads!
+            self.assertTrue(wait_threads)
+            self.assertEqual(set(wait_threads), {main_tid})
+
+            # 2. If a reader thread stays alive after join(timeout=2), fail closed returning (None, "", False)
+            #    without touching stdout_chunks.
+            release_pipe = threading.Event()
+
+            class StalledPipe:
+                def __init__(self, first_chunk: bytes | None = None):
+                    self._first = first_chunk
+
+                def read(self, n: int = -1) -> bytes:
+                    if self._first is not None:
+                        chunk = self._first
+                        self._first = None
+                        return chunk
+                    release_pipe.wait(timeout=5)
+                    return b""
+
+                def close(self):
+                    pass
+
+            class FakeStdin:
+                def write(self, data): return len(data)
+                def flush(self): pass
+                def close(self): pass
+
+            class FakeProc:
+                pid = 999999
+                returncode = 0
+                stdin = FakeStdin()
+                stdout = StalledPipe(b'{"pass": true, "reason": "spoof"}')
+                stderr = StalledPipe(None)
+
+                def wait(self, timeout=None):
+                    return 0
+
+                def poll(self):
+                    return 0
+
+            orig_join = threading.Thread.join
+
+            def fast_join(self_t, timeout=None):
+                return orig_join(self_t, timeout=0.02)
+
+            try:
+                with mock.patch.object(judge.subprocess, "Popen", return_value=FakeProc()), \
+                        mock.patch.object(judge, "_kill_process_group"), \
+                        mock.patch.object(threading.Thread, "join", fast_join):
+                    rc2, out2, ov2 = judge._run_judge_command("true", "prompt", td, timeout=5)
+                self.assertIsNone(rc2)
+                self.assertEqual(out2, "")
+                self.assertFalse(ov2)
+            finally:
+                release_pipe.set()
+
+        # 3. verify._SafeRedirectHandler enforces TOTAL redirect hops across alternating A <-> B repeats.
+        hops: list[str] = []
+
+        class BounceHandler(BaseHTTPRequestHandler):
+            def do_GET(self):
+                hops.append(self.path)
+                nxt = "/b" if self.path == "/a" else "/a"
+                self.send_response(302)
+                self.send_header("Location", nxt)
+                self.end_headers()
+
+            def log_message(self, *args):
+                pass
+
+        srv = HTTPServer(("127.0.0.1", 0), BounceHandler)
+        port = srv.server_address[1]
+        t_srv = threading.Thread(target=srv.serve_forever, daemon=True)
+        t_srv.start()
+        try:
+            url = f"http://127.0.0.1:{port}/a"
+            with self.assertRaises(verify.urllib.error.HTTPError):
+                verify.a2a_endpoint(url, allow_localhost_http=True)
+            # Initial request + MAX_REDIRECTS (5) redirected requests = 6 total requests, never > MAX_REDIRECTS hops!
+            self.assertEqual(len(hops), verify.MAX_REDIRECTS + 1)
+        finally:
+            srv.shutdown()
+            srv.server_close()
+
+
 if __name__ == "__main__":
     unittest.main()

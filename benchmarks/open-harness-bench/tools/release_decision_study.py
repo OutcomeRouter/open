@@ -67,7 +67,13 @@ import json
 import os
 import re
 import sys
+import tempfile
 from pathlib import Path
+
+_BENCH_ROOT = Path(__file__).resolve().parents[1]
+if str(_BENCH_ROOT) not in sys.path:
+    sys.path.insert(0, str(_BENCH_ROOT))
+from orbench.provenance import _read_regular_file  # noqa: E402
 
 SCHEMA_VERSION = 1
 EVIDENCE_LABELS = {"hindsight": "pilot", "prospective": "prospective"}
@@ -116,9 +122,9 @@ def parse_json_bytes(raw, where):
 
 def read_json(path):
     try:
-        raw = Path(path).read_bytes()
-    except OSError as exc:
-        raise StudyError(f"cannot read {path}: {exc.strerror or exc}") from exc
+        raw, _ = _read_regular_file(Path(path))
+    except (OSError, ValueError) as exc:
+        raise StudyError(f"cannot read {path}: {getattr(exc, 'strerror', None) or exc}") from exc
     return raw, parse_json_bytes(raw, str(path))
 
 
@@ -487,9 +493,29 @@ def dump(payload):
 
 def write_atomic(path, text):
     target = Path(path)
-    tmp = target.with_name(target.name + ".tmp")
-    tmp.write_text(text, encoding="utf-8")
-    os.replace(tmp, target)
+    if target.is_symlink():
+        raise StudyError(f"refusing to write output via symlink: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_fd, tmp_name = tempfile.mkstemp(prefix=".study-", suffix=".tmp", dir=target.parent)
+    try:
+        os.fchmod(tmp_fd, 0o644)
+        with os.fdopen(tmp_fd, "w", encoding="utf-8") as handle:
+            tmp_fd = -1
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if target.is_symlink():
+            raise StudyError(f"refusing to write output via symlink: {target}")
+        os.replace(tmp_name, target)
+        tmp_name = None
+    finally:
+        if tmp_fd >= 0:
+            os.close(tmp_fd)
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
 
 
 def emit(text, out):
@@ -533,10 +559,10 @@ def main(argv=None):
             plan = read_json(args.holdout_plan)[1] if args.holdout_plan else None
             payload = score(frozen_obj, held_obj, dev_raw, oracle, plan)
         text = dump(payload)
+        emit(text, args.out)
     except StudyError as exc:
         print(f"error: {exc}", file=sys.stderr)
         return 2
-    emit(text, args.out)
     return 0
 
 

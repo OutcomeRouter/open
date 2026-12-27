@@ -69,6 +69,32 @@ def tree(root: Path):
             raise ValueError(f"Fixture entry must be a regular file or directory: {rel.as_posix()}")
 
 
+def _tree_excluding(root: Path, base: Path, *, exclude: set[Path]):
+    for child in sorted(root.iterdir(), key=lambda p: p.name):
+        if child.name in {".git", "__pycache__"}:
+            continue
+        if child.is_symlink():
+            rel = child.relative_to(base).as_posix()
+            raise ValueError(f"Fixture symlinks are not supported: {rel}")
+        child_resolved = child.resolve()
+        if child_resolved in exclude:
+            continue
+        if child.is_file():
+            data, st_mode = _read_regular_file(child)
+            mode = b"x" if st_mode & 0o111 else b"-"
+            yield child.relative_to(base).as_posix(), mode + data
+        elif child.is_dir():
+            if any(ex.is_relative_to(child_resolved) for ex in exclude):
+                yield from _tree_excluding(child, base, exclude=exclude)
+            else:
+                prefix = child.relative_to(base).as_posix()
+                for rel_name, data in tree(child):
+                    yield f"{prefix}/{rel_name}", data
+        else:
+            rel = child.relative_to(base).as_posix()
+            raise ValueError(f"Fixture entry must be a regular file or directory: {rel}")
+
+
 def task_identity(spec):
     spec_bytes, _ = _read_regular_file(spec.path)
     if spec.workdir.is_symlink():
@@ -85,23 +111,11 @@ def task_identity(spec):
     spec_resolved = spec.path.resolve()
     work_resolved = spec.workdir.resolve()
     if work_resolved != spec_dir.resolve():
-        checks_resolved = checks_root.resolve() if checks_root.exists() else None
-        for child in sorted(spec_dir.iterdir(), key=lambda p: p.name):
-            if child.name in {".git", "__pycache__"} or child == spec.path:
-                continue
-            if child.is_symlink():
-                raise ValueError(f"Fixture symlinks are not supported: {child.name}")
-            child_resolved = child.resolve()
-            if child_resolved == spec_resolved or child_resolved == work_resolved or (
-                checks_resolved is not None and child_resolved == checks_resolved
-            ):
-                continue
-            if child.is_file():
-                data, st_mode = _read_regular_file(child)
-                mode = b"x" if st_mode & 0o111 else b"-"
-                parts.append((f"spec_dir/{child.name}", mode + data))
-            elif not child.is_dir():
-                raise ValueError(f"Fixture entry must be a regular file or directory: {child.name}")
+        exclude = {spec_resolved, work_resolved}
+        if checks_root.exists():
+            exclude.add(checks_root.resolve())
+        for rel_name, data in _tree_excluding(spec_dir, spec_dir, exclude=exclude):
+            parts.append((f"spec_dir/{rel_name}", data))
     return fingerprint(parts)
 
 

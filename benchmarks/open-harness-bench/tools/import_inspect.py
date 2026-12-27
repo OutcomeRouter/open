@@ -17,10 +17,21 @@ from __future__ import annotations
 
 import argparse
 import ast
+import errno
 import json
+import os
 import random
+import signal
+import stat
+import sys
+import time
 from dataclasses import dataclass
 from pathlib import Path
+
+_BENCH_ROOT = Path(__file__).resolve().parents[1]
+if str(_BENCH_ROOT) not in sys.path:
+    sys.path.insert(0, str(_BENCH_ROOT))
+from orbench.provenance import _read_regular_file  # noqa: E402
 
 HIDDEN_HEADER = "import os, sys\nsys.path.append(os.getcwd())\n"
 
@@ -164,28 +175,127 @@ def without_examples(t: Imported) -> Imported:
                        "visible": ("the module imports", "python3 -c 'import solution'")})
 
 
+def _assert_no_symlinks(root: Path) -> None:
+    if root.is_symlink():
+        raise ValueError(f"Fixture symlinks are not supported: {root}")
+    for dirpath, dirs, files in os.walk(root, followlinks=False):
+        for name in dirs:
+            p = Path(dirpath) / name
+            if p.is_symlink():
+                raise ValueError(f"Fixture symlinks are not supported: {p.relative_to(root)}")
+        for name in files:
+            p = Path(dirpath) / name
+            if p.is_symlink():
+                raise ValueError(f"Fixture symlinks are not supported: {p.relative_to(root)}")
+            st = os.lstat(p)
+            if not stat.S_ISREG(st.st_mode):
+                raise ValueError(f"Fixture entry must be a regular file: {p.relative_to(root)}")
+
+
+def _run_check_isolated(cmd: str, cwd: Path, env: dict[str, str], timeout: int = 120) -> int:
+    import subprocess
+
+    proc = subprocess.Popen(
+        ["bash", "-c", cmd],
+        cwd=cwd,
+        env=env,
+        stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL,
+        stderr=subprocess.DEVNULL,
+        start_new_session=True,
+    )
+    deadline = time.monotonic() + timeout
+    waitid = getattr(os, "waitid", None)
+    can_nowait = (
+        waitid is not None
+        and hasattr(os, "P_PID")
+        and hasattr(os, "WEXITED")
+        and hasattr(os, "WNOWAIT")
+        and hasattr(os, "WNOHANG")
+    )
+    timed_out = False
+    reaped = False
+    fallback = not can_nowait
+    try:
+        if can_nowait:
+            delay = 0.001
+            while True:
+                try:
+                    ready = waitid(os.P_PID, proc.pid, os.WEXITED | os.WNOWAIT | os.WNOHANG) is not None
+                except OSError as exc:
+                    if exc.errno in (errno.ENOSYS, getattr(errno, "ENOTSUP", -1)):
+                        fallback = True
+                        break
+                    raise
+                if ready:
+                    break
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    timed_out = True
+                    break
+                delay = min(delay * 2, remaining, 0.05)
+                time.sleep(delay)
+        if fallback:
+            remaining = max(0.0, deadline - time.monotonic())
+            try:
+                proc.wait(timeout=remaining)
+                reaped = True
+            except subprocess.TimeoutExpired:
+                timed_out = True
+    finally:
+        if not reaped:
+            for sig in (signal.SIGTERM, signal.SIGKILL):
+                try:
+                    os.killpg(proc.pid, sig)
+                except (ProcessLookupError, PermissionError):
+                    break
+                if sig == signal.SIGTERM:
+                    time.sleep(0.05)
+            try:
+                proc.wait(timeout=2)
+            except subprocess.TimeoutExpired:
+                pass
+    return 124 if timed_out else (proc.returncode if proc.returncode is not None else 1)
+
+
 def validate(spec_path: Path, files: dict | None) -> tuple[bool, str]:
     """Run the task's checks on its starting files (must fail) and on the reference (must pass).
     A task whose reference fails, or whose stub already passes, is broken and should not be used."""
     import shlex
     import shutil
-    import subprocess
     import tempfile
-
-    spec_dir = spec_path.resolve().parent
-    cmds = []
     import tomllib
-    for c in tomllib.loads(spec_path.read_text())["checks"]:
+
+    if spec_path.is_symlink():
+        raise ValueError(f"Fixture symlinks are not supported: {spec_path}")
+    raw_spec_dir = spec_path.parent
+    _assert_no_symlinks(raw_spec_dir)
+    spec_bytes, _ = _read_regular_file(spec_path)
+    spec_dir = raw_spec_dir.resolve()
+    cmds = []
+    for c in tomllib.loads(spec_bytes.decode("utf-8"))["checks"]:
         cmds.append(c["cmd"].replace("{spec_dir}", shlex.quote(str(spec_dir))))
 
     def all_pass(overlay: dict | None) -> bool:
         with tempfile.TemporaryDirectory() as t:
             w = Path(t) / "work"
-            shutil.copytree(spec_dir / "work", w)
+            shutil.copytree(spec_dir / "work", w, symlinks=True)
+            w_resolved = w.resolve()
             for rel, text in (overlay or {}).items():
-                (w / rel).write_text(text)
-            return all(subprocess.run(["bash", "-c", c], cwd=w, capture_output=True, timeout=120).returncode == 0
-                       for c in cmds)
+                dst = (w / rel).resolve()
+                if not dst.is_relative_to(w_resolved):
+                    raise ValueError(f"Overlay path escapes workdir: {rel!r}")
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.write_text(text)
+            check_env = {
+                "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+                "HOME": t,
+                "TMPDIR": t,
+                "PYTHONNOUSERSITE": "1",
+                "PYTHONDONTWRITEBYTECODE": "1",
+                "BASH_ENV": "",
+            }
+            return all(_run_check_isolated(c, w, check_env, timeout=120) == 0 for c in cmds)
 
     if all_pass(None):
         return False, "the starting files already pass every check"

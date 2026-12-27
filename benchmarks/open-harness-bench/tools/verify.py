@@ -290,7 +290,7 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
                 return
             if hasattr(req, "redirect_dict"):
                 visited = new.redirect_dict = req.redirect_dict
-                if visited.get(newurl, 0) >= self.max_repeats or len(visited) >= self.max_redirections:
+                if visited.get(newurl, 0) >= self.max_repeats or sum(visited.values()) >= self.max_redirections:
                     raise urllib.error.HTTPError(req.full_url, code, self.inf_msg + msg, headers, fp)
             else:
                 visited = new.redirect_dict = req.redirect_dict = {}

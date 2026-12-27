@@ -188,7 +188,10 @@ def _run_judge_command(
                 total += len(chunk)
                 if total > limit:
                     overflow[key] = True
-                    _kill_process_group(proc)
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except (ProcessLookupError, PermissionError):
+                        pass
                     break
                 if sink is not None:
                     sink.append(chunk)
@@ -217,6 +220,8 @@ def _run_judge_command(
         writer.join(timeout=2)
         out_reader.join(timeout=2)
         err_reader.join(timeout=2)
+    if out_reader.is_alive() or err_reader.is_alive():
+        return None, "", False
     if timed_out:
         return None, "", False
     if overflow["stdout"] or overflow["stderr"]:

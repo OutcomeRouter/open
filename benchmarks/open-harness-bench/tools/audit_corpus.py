@@ -21,17 +21,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import re
 import sys
+import tempfile
 import tomllib
 from pathlib import Path
 
 TOOLS_DIR = Path(__file__).resolve().parent
-if str(TOOLS_DIR) not in sys.path:
-    sys.path.insert(0, str(TOOLS_DIR))
+BENCH_ROOT = TOOLS_DIR.parent
+for _p in (str(TOOLS_DIR), str(BENCH_ROOT)):
+    if _p not in sys.path:
+        sys.path.insert(0, _p)
 
 import gen_tasks  # noqa: E402
-from import_inspect import validate as ii_validate  # noqa: E402
+from import_inspect import _assert_no_symlinks, validate as ii_validate  # noqa: E402
+from orbench.provenance import _read_regular_file  # noqa: E402
 
 # The header gen_tasks.main() writes into a synthetic task's spec.toml, e.g.:
 #   # Synthetic task (tools/gen_tasks.py --family text --seed 1)
@@ -46,7 +51,8 @@ def find_specs(corpus: Path) -> list[Path]:
 
 def synthetic_params(spec_path: Path) -> tuple[str, int, int, int] | None:
     """(family, k, idx, seed) if this spec was made by gen_tasks.py, else None."""
-    text = spec_path.read_text()
+    spec_bytes, _ = _read_regular_file(spec_path)
+    text = spec_bytes.decode("utf-8")
     header = text.splitlines()[0] if text else ""
     m = SYNTHETIC_HEADER_RE.search(header)
     if not m:
@@ -61,19 +67,38 @@ def synthetic_params(spec_path: Path) -> tuple[str, int, int, int] | None:
 def audit_one(spec_path: Path) -> dict:
     name = spec_path.parent.name
     collection = spec_path.parent.parent.name
-    params = synthetic_params(spec_path)
     record = {
         "name": name,
         "collection": collection,
         "path": f"{collection}/{name}/spec.toml",
-        "kind": "synthetic" if params else "imported",
-        "reference_checked": params is not None,
+        "kind": "imported",
+        "reference_checked": False,
     }
     try:
-        definition = tomllib.loads(spec_path.read_text())
+        if spec_path.parent.parent.is_symlink():
+            raise ValueError(f"Fixture symlinks are not supported: {spec_path.parent.parent}")
+        _assert_no_symlinks(spec_path.parent)
+        spec_bytes, _ = _read_regular_file(spec_path)
+        params = synthetic_params(spec_path)
+        record["kind"] = "synthetic" if params else "imported"
+        record["reference_checked"] = params is not None
+        definition = tomllib.loads(spec_bytes.decode("utf-8"))
         for folder in ("work", "checks"):
-            for source in (spec_path.parent / folder).rglob("*.py"):
-                compile(source.read_bytes(), source.name, "exec")
+            folder_path = spec_path.parent / folder
+            if folder_path.is_symlink():
+                raise ValueError(f"Fixture symlinks are not supported: {folder}")
+            if folder_path.is_dir():
+                for dirpath, dirs, files in os.walk(folder_path, followlinks=False):
+                    for d in dirs:
+                        if (Path(dirpath) / d).is_symlink():
+                            raise ValueError(f"Fixture symlinks are not supported: {d}")
+                    for fname in sorted(files):
+                        source = Path(dirpath) / fname
+                        if source.is_symlink():
+                            raise ValueError(f"Fixture symlinks are not supported: {fname}")
+                        if fname.endswith(".py"):
+                            src_bytes, _ = _read_regular_file(source)
+                            compile(src_bytes, source.name, "exec")
         if collection.startswith("synthetic-") and params is None:
             raise ValueError("Synthetic task is missing a valid generator recipe")
         if params is not None:
@@ -123,6 +148,32 @@ def build_report(corpus: Path, specs: list[Path]) -> dict:
     }
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    if path.is_symlink():
+        raise ValueError(f"Refusing to write output via symlink: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_fd, tmp_name = tempfile.mkstemp(prefix=".audit-corpus-", suffix=".tmp", dir=path.parent)
+    try:
+        os.fchmod(tmp_fd, 0o644)
+        with os.fdopen(tmp_fd, "w", encoding="utf-8") as handle:
+            tmp_fd = -1
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if path.is_symlink():
+            raise ValueError(f"Refusing to write output via symlink: {path}")
+        os.replace(tmp_name, path)
+        tmp_name = None
+    finally:
+        if tmp_fd >= 0:
+            os.close(tmp_fd)
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--corpus", default=str(TOOLS_DIR.parent / "tasks"),
@@ -143,7 +194,7 @@ def main(argv: list[str] | None = None) -> int:
     report = build_report(corpus, specs)
     text = json.dumps(report, indent=2, sort_keys=True) + "\n"
     if args.out:
-        Path(args.out).write_text(text)
+        _atomic_write_text(Path(args.out), text)
     else:
         sys.stdout.write(text)
     return 0 if report["all_valid"] else 1

@@ -77,6 +77,102 @@ class SandboxReset(unittest.TestCase):
         self.assertEqual(set(result["summary"]), {p.name for p in POLICIES})
         self.assertTrue(all(p["outcome"] == "pass" for p in result["pairs"]))
 
+    def test_docker_hardening_validation_flags_teardown_and_atomic_out(self):
+        import os
+        import subprocess
+        import tempfile
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        # 1. Invalid Docker image refs (leading dash, whitespace, $, .., empty) rejected.
+        for bad_img in ("--privileged", "-evil", "img with space", "img:$TAG", "repo/../evil:1", ""):
+            with self.subTest(bad_img=bad_img), self.assertRaises(ValueError):
+                sr.validate_docker_image(bad_img)
+            with self.subTest(cli_bad_img=bad_img):
+                with self.assertRaises(SystemExit) as cm:
+                    sr.main(["--repeats", "1", f"--docker-image={bad_img}", "--out", "/tmp/unused.json"])
+                self.assertEqual(cm.exception.code, 2)
+
+        # Valid OCI refs and sha256 image IDs accepted.
+        sr.validate_docker_image("python:3.12-slim")
+        sr.validate_docker_image("sha256:" + "a" * 64)
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # 2. Comma in workspace path rejected to prevent --mount CSV injection.
+            comma_ws = root / "bad,dir"
+            comma_ws.mkdir()
+            with self.assertRaisesRegex(ValueError, "Unsafe workspace path"):
+                sr.run_attempt(comma_ws, 1, JOB, image="python:3.12-slim")
+
+            # 3. Hardened docker run argv includes --init, --read-only, --cap-drop=ALL,
+            #    --security-opt=no-new-privileges:true, --user=uid:gid, --pids-limit=64,
+            #    --memory=256m, --tmpfs=/tmp:..., -- before image, and finally: docker rm -f.
+            ws = root / "clean_ws"
+            ws.mkdir()
+            calls: list[list[str]] = []
+
+            def fake_run(cmd, **kwargs):
+                calls.append(list(cmd))
+                if cmd[:2] == ["docker", "run"]:
+                    return SimpleNamespace(returncode=0, stdout='{"ok": true}', stderr="")
+                return SimpleNamespace(returncode=1, stdout="", stderr="No such container")
+
+            with mock.patch.object(sr.subprocess, "run", side_effect=fake_run):
+                res = sr.run_attempt(ws, 2, JOB, image="sha256:" + "b" * 64)
+            self.assertEqual(res["exit_code"], 0)
+            self.assertIsNone(res["error"])
+            self.assertEqual(len(calls), 2)
+            run_cmd, rm_cmd = calls
+            for flag in (
+                "--init",
+                "--read-only",
+                "--cap-drop=ALL",
+                "--security-opt=no-new-privileges:true",
+                f"--user={os.getuid()}:{os.getgid()}",
+                "--pids-limit=64",
+                "--memory=256m",
+                "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=32m",
+            ):
+                self.assertIn(flag, run_cmd)
+            dash_idx = run_cmd.index("--")
+            self.assertEqual(run_cmd[dash_idx + 1], "sha256:" + "b" * 64)
+            self.assertEqual(rm_cmd[:4], ["docker", "rm", "-f", "--"])
+
+            # 4. On KeyboardInterrupt or timeout, docker rm -f still runs in finally: and
+            #    catches (OSError, SubprocessError) without crashing cleanup.
+            rm_seen = []
+
+            def failing_run(cmd, **kwargs):
+                if cmd[:2] == ["docker", "run"]:
+                    raise subprocess.TimeoutExpired(cmd, 10)
+                rm_seen.append(list(cmd))
+                raise OSError("docker socket gone")
+
+            with mock.patch.object(sr.subprocess, "run", side_effect=failing_run):
+                res_to = sr.run_attempt(ws, 1, JOB, image="python:3.12-slim")
+            self.assertEqual(len(rm_seen), 1)
+            self.assertIn("timeout", res_to["error"])
+            self.assertIn("container cleanup failed", res_to["error"])
+
+            # 5. main() passes '--' to docker image inspect and refuses symlink --out.
+            inspect_cmds = []
+            victim = root / "victim.json"
+            victim.write_text("KEEP")
+            sym_out = root / "out.json"
+            sym_out.symlink_to(victim)
+
+            def inspect_run(cmd, **kwargs):
+                inspect_cmds.append(list(cmd))
+                return SimpleNamespace(returncode=0, stdout="sha256:" + "c" * 64 + "\n", stderr="")
+
+            with mock.patch.object(sr.subprocess, "run", side_effect=inspect_run), \
+                    mock.patch.object(sr, "run_all", return_value={"pairs": [], "summary": {}}):
+                with self.assertRaisesRegex(ValueError, "symlink"):
+                    sr.main(["--repeats", "1", "--docker-image", "python:3.12-slim", "--out", str(sym_out)])
+            self.assertEqual(inspect_cmds[0], ["docker", "image", "inspect", "--format", "{{.Id}}", "--", "python:3.12-slim"])
+            self.assertEqual(victim.read_text(), "KEEP")
+
 
 if __name__ == "__main__":
     unittest.main()

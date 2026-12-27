@@ -33,6 +33,8 @@ from orbench.provenance import _read_regular_file, experiment_metadata, task_ide
 from orbench.sandbox import resolve_sandbox
 
 _CHECK_MARKER = "__ORBENCH_CHECK_COMPLETE__:"
+_CHECK_TIMEOUT_MARKER = "__ORBENCH_CHECK_TIMEOUT__:"
+_CHECK_WRAPPER_COMPLETE_MARKER = "__ORBENCH_CHECK_WRAPPER_COMPLETE__:"
 _AGENT_TIMEOUT_MARKER = "__ORBENCH_AGENT_TIMEOUT__:"
 _AGENT_COMPLETE_MARKER = "__ORBENCH_AGENT_COMPLETE__:"
 _SAFE_PYTHON_FLAGS = frozenset({"-P", "-I", "-s", "-S", "-B", "-E", "-u"})
@@ -41,6 +43,78 @@ _MAX_DELIVERY_FILE_BYTES = 10 * 1024 * 1024
 _MAX_DELIVERY_TOTAL_BYTES = 100 * 1024 * 1024
 _MAX_DELIVERY_ENTRIES = 10_000
 _HEX64_CHARS = frozenset("0123456789abcdef")
+
+_EVALUATOR_STRIPPED_ENV = (
+    "OR_VERIFIER_TOKEN",
+    "OR_VERIFIER_ALLOW_LOCALHOST_HTTP",
+    "OR_JUDGE_CMD",
+    "ORBENCH_HOME",
+    "OR_NOTIFY_CMD",
+)
+_EVALUATOR_STRIPPED_PREFIXES = ("OR_VERIFIER_", "OR_JUDGE_", "OR_NOTIFY_")
+_JUDGE_PROVIDER_ENV = (
+    "ANTHROPIC_API_KEY",
+    "OPENAI_API_KEY",
+    "GEMINI_API_KEY",
+    "GOOGLE_API_KEY",
+    "OPENROUTER_API_KEY",
+    "AZURE_OPENAI_API_KEY",
+)
+_JUDGE_PROVIDER_PREFIXES = (
+    "OR_JUDGE_",
+    "CLAUDE_CODE_",
+    "ANTHROPIC_",
+    "OPENAI_",
+    "AZURE_OPENAI_",
+)
+_SECRET_STRIPPED_ENV = _EVALUATOR_STRIPPED_ENV + _JUDGE_PROVIDER_ENV + (
+    "GITHUB_TOKEN",
+    "GH_TOKEN",
+    "GITLAB_TOKEN",
+    "HF_TOKEN",
+    "HUGGING_FACE_HUB_TOKEN",
+    "NPM_TOKEN",
+    "PYPI_TOKEN",
+    "TWINE_PASSWORD",
+    "DOCKER_PASSWORD",
+    "SLACK_TOKEN",
+    "DATABASE_URL",
+    "SSH_AUTH_SOCK",
+    "SSH_AGENT_PID",
+    "GPG_AGENT_INFO",
+    "KUBECONFIG",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "NETRC",
+)
+_SECRET_STRIPPED_PREFIXES = _EVALUATOR_STRIPPED_PREFIXES + (
+    "AWS_",
+    "AZURE_",
+    "GCP_",
+    "GOOGLE_CLOUD_",
+    "CLAUDE_CODE_",
+    "ANTHROPIC_",
+    "OPENAI_",
+    "GITHUB_",
+    "GH_",
+    "HF_",
+    "HUGGINGFACE_",
+    "STRIPE_",
+    "TWILIO_",
+    "SECRET_",
+    "API_KEY_",
+)
+_LOADER_UNSET_ENV = (
+    "LD_PRELOAD",
+    "LD_LIBRARY_PATH",
+    "DYLD_INSERT_LIBRARIES",
+    "DYLD_LIBRARY_PATH",
+    "BASH_ENV",
+    "ENV",
+    "PYTHONPATH",
+    "PYTHONSTARTUP",
+    "PYTHONINSPECT",
+    "PYTHONHOME",
+)
 
 _CLEAN_PROTECT_SCRIPT = (
     "import os, shutil, stat, sys\n"
@@ -118,15 +192,16 @@ _CLEAN_PROTECT_SCRIPT = (
     "                    break\n"
 )
 
-# Security boundary note: _AGENT_PGID_WRAPPER places the agent in its own
-# process group (start_new_session=True), strips host secrets, isolates
-# HOME/TMPDIR/XDG_* per attempt, and emits a completion sentinel only after
-# wait() and killpg() succeed cleanly. However, under the local sandbox a
-# same-UID adversarial candidate can still call setsid() to leave the process
-# group; true process/filesystem containment of untrusted adversarial
-# candidates requires container / PID-namespace isolation.
-_AGENT_PGID_WRAPPER = r"""
+_SHARED_ENV_AND_PGID_HELPER = f"""
 import json, os, signal, subprocess, sys, time
+
+_EVALUATOR_STRIPPED = frozenset({list(_EVALUATOR_STRIPPED_ENV)!r})
+_EVALUATOR_PREFIXES = {tuple(_EVALUATOR_STRIPPED_PREFIXES)!r}
+_SECRET_STRIPPED = frozenset({list(_SECRET_STRIPPED_ENV)!r})
+_SECRET_PREFIXES = {tuple(_SECRET_STRIPPED_PREFIXES)!r}
+_JUDGE_PROVIDER_EXACT = frozenset({list(_JUDGE_PROVIDER_ENV)!r}) | {{"OR_JUDGE_CMD"}}
+_JUDGE_PROVIDER_PREFIXES = {tuple(_JUDGE_PROVIDER_PREFIXES)!r}
+_LOADER_UNSET = frozenset({list(_LOADER_UNSET_ENV)!r})
 
 def _kill_group(pgid):
     for sig in (signal.SIGTERM, signal.SIGKILL):
@@ -137,6 +212,61 @@ def _kill_group(pgid):
         if sig == signal.SIGTERM:
             time.sleep(0.1)
 
+def _ensure_isolated_dir(path):
+    if os.path.islink(path):
+        os.unlink(path)
+    elif os.path.lexists(path) and not os.path.isdir(path):
+        os.unlink(path)
+    os.makedirs(path, mode=0o700, exist_ok=True)
+    os.chmod(path, 0o700)
+
+def _build_sanitized_env(env_subdir, *, profile="default", explicit_env=None, unset_loader=False):
+    keep_exact = set()
+    keep_prefixes = ()
+    if profile == "verify":
+        keep_prefixes = ("OR_VERIFIER_",)
+    elif profile == "judge":
+        keep_exact = set(_JUDGE_PROVIDER_EXACT)
+        keep_prefixes = _JUDGE_PROVIDER_PREFIXES
+    child_env = {{}}
+    for k, v in os.environ.items():
+        if unset_loader and k in _LOADER_UNSET:
+            continue
+        if k in keep_exact or (keep_prefixes and k.startswith(keep_prefixes)):
+            child_env[k] = v
+            continue
+        if k in _SECRET_STRIPPED or k.startswith(_SECRET_PREFIXES):
+            continue
+        child_env[k] = v
+    orbench_dir = os.path.join(os.getcwd(), ".orbench")
+    _ensure_isolated_dir(orbench_dir)
+    env_root = os.path.join(orbench_dir, env_subdir)
+    _ensure_isolated_dir(env_root)
+    home_dir = os.path.join(env_root, "home")
+    tmp_dir = os.path.join(env_root, "tmp")
+    xdg_config = os.path.join(env_root, "xdg-config")
+    xdg_cache = os.path.join(env_root, "xdg-cache")
+    for d in (home_dir, tmp_dir, xdg_config, xdg_cache):
+        _ensure_isolated_dir(d)
+    child_env["HOME"] = home_dir
+    child_env["TMPDIR"] = tmp_dir
+    child_env["XDG_CONFIG_HOME"] = xdg_config
+    child_env["XDG_CACHE_HOME"] = xdg_cache
+    for k, v in (explicit_env or {{}}).items():
+        if isinstance(k, str) and isinstance(v, str):
+            if k not in _EVALUATOR_STRIPPED and not k.startswith(_EVALUATOR_PREFIXES):
+                child_env[k] = v
+    return child_env
+"""
+
+# Security boundary note: _AGENT_PGID_WRAPPER places the agent in its own
+# process group (start_new_session=True), strips host secrets, isolates
+# HOME/TMPDIR/XDG_* per attempt, and emits a completion sentinel only after
+# wait() and killpg() succeed cleanly. However, under the local sandbox a
+# same-UID adversarial candidate can still call setsid() to leave the process
+# group; true process/filesystem containment of untrusted adversarial
+# candidates requires container / PID-namespace isolation.
+_AGENT_PGID_WRAPPER = _SHARED_ENV_AND_PGID_HELPER + r"""
 def _main():
     timeout_sentinel = sys.stdin.readline().strip()
     complete_sentinel = sys.stdin.readline().strip()
@@ -145,75 +275,7 @@ def _main():
     timeout_s = float(sys.argv[1])
     cmd = sys.argv[2]
     err_fd = os.dup(2)
-    evaluator_stripped = {
-        "OR_VERIFIER_TOKEN",
-        "OR_VERIFIER_ALLOW_LOCALHOST_HTTP",
-        "OR_JUDGE_CMD",
-        "ORBENCH_HOME",
-        "OR_NOTIFY_CMD",
-    }
-    evaluator_prefixes = ("OR_VERIFIER_", "OR_JUDGE_", "OR_NOTIFY_")
-    secret_stripped = evaluator_stripped | {
-        "GITHUB_TOKEN",
-        "GH_TOKEN",
-        "GITLAB_TOKEN",
-        "HF_TOKEN",
-        "HUGGING_FACE_HUB_TOKEN",
-        "ANTHROPIC_API_KEY",
-        "OPENAI_API_KEY",
-        "GEMINI_API_KEY",
-        "GOOGLE_API_KEY",
-        "OPENROUTER_API_KEY",
-        "AZURE_OPENAI_API_KEY",
-        "NPM_TOKEN",
-        "PYPI_TOKEN",
-        "TWINE_PASSWORD",
-        "DOCKER_PASSWORD",
-        "SLACK_TOKEN",
-        "DATABASE_URL",
-        "SSH_AUTH_SOCK",
-        "SSH_AGENT_PID",
-        "GPG_AGENT_INFO",
-        "KUBECONFIG",
-        "GOOGLE_APPLICATION_CREDENTIALS",
-        "NETRC",
-    }
-    secret_prefixes = evaluator_prefixes + (
-        "AWS_",
-        "AZURE_",
-        "GCP_",
-        "GOOGLE_CLOUD_",
-        "CLAUDE_CODE_",
-        "ANTHROPIC_",
-        "OPENAI_",
-        "GITHUB_",
-        "GH_",
-        "HF_",
-        "HUGGINGFACE_",
-        "STRIPE_",
-        "TWILIO_",
-        "SECRET_",
-        "API_KEY_",
-    )
-    child_env = {
-        k: v for k, v in os.environ.items()
-        if k not in secret_stripped and not k.startswith(secret_prefixes)
-    }
-    env_root = os.path.join(os.getcwd(), ".orbench", "env")
-    home_dir = os.path.join(env_root, "home")
-    tmp_dir = os.path.join(env_root, "tmp")
-    xdg_config = os.path.join(env_root, "xdg-config")
-    xdg_cache = os.path.join(env_root, "xdg-cache")
-    for d in (home_dir, tmp_dir, xdg_config, xdg_cache):
-        os.makedirs(d, mode=0o700, exist_ok=True)
-    child_env["HOME"] = home_dir
-    child_env["TMPDIR"] = tmp_dir
-    child_env["XDG_CONFIG_HOME"] = xdg_config
-    child_env["XDG_CACHE_HOME"] = xdg_cache
-    for k, v in explicit_env.items():
-        if isinstance(k, str) and isinstance(v, str):
-            if k not in evaluator_stripped and not k.startswith(evaluator_prefixes):
-                child_env[k] = v
+    child_env = _build_sanitized_env("env", profile="default", explicit_env=explicit_env, unset_loader=False)
     child_env["ORBENCH_IN_AGENT"] = "1"
     proc = subprocess.Popen(
         ["bash", "-c", cmd],
@@ -274,6 +336,248 @@ def _main():
 
 _main()
 """
+
+_CHECK_PGID_WRAPPER = _SHARED_ENV_AND_PGID_HELPER + r"""
+def _main():
+    cfg = json.loads(sys.stdin.read())
+    argv = cfg["argv"]
+    child_stdin = cfg.get("child_stdin")
+    timeout_s = float(cfg["timeout_s"])
+    profile = cfg.get("profile", "default")
+    timeout_sentinel = cfg["timeout_sentinel"]
+    complete_sentinel = cfg["complete_sentinel"]
+    err_fd = os.dup(2)
+    child_env = _build_sanitized_env("check-env", profile=profile, unset_loader=True)
+    child_env["PYTHONSAFEPATH"] = "1"
+    child_env["PYTHONNOUSERSITE"] = "1"
+    child_env["PYTHONDONTWRITEBYTECODE"] = "1"
+    proc = subprocess.Popen(
+        argv,
+        stdin=subprocess.PIPE if child_stdin is not None else subprocess.DEVNULL,
+        start_new_session=True,
+        env=child_env,
+    )
+    pgid = proc.pid
+
+    def _on_signal(signum, _frame):
+        _kill_group(pgid)
+        try:
+            proc.wait(timeout=1)
+        except Exception:
+            pass
+        try:
+            os.close(err_fd)
+        except OSError:
+            pass
+        raise SystemExit(128 + signum)
+
+    signal.signal(signal.SIGTERM, _on_signal)
+    signal.signal(signal.SIGINT, _on_signal)
+    try:
+        if child_stdin is not None and proc.stdin is not None:
+            try:
+                proc.stdin.write(child_stdin.encode("utf-8"))
+                proc.stdin.flush()
+            except (BrokenPipeError, OSError):
+                pass
+            finally:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
+        rc = proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        _kill_group(pgid)
+        try:
+            proc.wait(timeout=1)
+        except Exception:
+            pass
+        if timeout_sentinel:
+            os.write(err_fd, f"\n{timeout_sentinel}\n".encode("utf-8"))
+        os.close(err_fd)
+        raise SystemExit(124)
+    except BaseException:
+        _kill_group(pgid)
+        if proc.poll() is None:
+            try:
+                proc.wait(timeout=1)
+            except Exception:
+                pass
+        try:
+            os.close(err_fd)
+        except OSError:
+            pass
+        raise
+    _kill_group(pgid)
+    if proc.poll() is None:
+        try:
+            proc.wait(timeout=1)
+        except Exception:
+            pass
+    if complete_sentinel:
+        os.write(err_fd, f"\n{complete_sentinel}\n".encode("utf-8"))
+    os.close(err_fd)
+    raise SystemExit(rc)
+
+_main()
+"""
+
+_CONTAINER_REAPER_SCRIPT = r"""
+import os, signal, sys, time
+
+_KEEPALIVE_CMDLINES = (
+    (b"tail", b"-f", b"/dev/null"),
+    (b"sleep", b"infinity"),
+)
+
+def _read_stat(proc_root, pid):
+    try:
+        with open(os.path.join(proc_root, str(pid), "stat"), "rb") as f:
+            raw = f.read(4096)
+    except OSError:
+        return None
+    rparen = raw.rfind(b")")
+    if rparen == -1:
+        return None
+    fields = raw[rparen + 1:].split()
+    if len(fields) < 20:
+        return None
+    try:
+        state = fields[0].decode("ascii", errors="replace")
+        ppid = int(fields[1])
+        starttime = int(fields[19])
+    except ValueError:
+        return None
+    return state, ppid, starttime
+
+def _read_cmdline(proc_root, pid):
+    try:
+        with open(os.path.join(proc_root, str(pid), "cmdline"), "rb") as f:
+            raw = f.read(4096)
+    except OSError:
+        return ()
+    if not raw:
+        return ()
+    if raw.endswith(b"\x00"):
+        raw = raw[:-1]
+    parts = raw.split(b"\x00")
+    if not parts:
+        return ()
+    return (os.path.basename(parts[0]), *parts[1:])
+
+def _ancestor_pids(proc_root, start_pid):
+    seen = set()
+    cur = start_pid
+    while cur > 1 and cur not in seen:
+        seen.add(cur)
+        info = _read_stat(proc_root, cur)
+        if info is None:
+            break
+        cur = info[1]
+    return seen
+
+def _reap(proc_root="/proc", *, my_pid=None, my_uid=None, kill_fn=os.kill, sleep_fn=time.sleep, max_rounds=20):
+    if not os.path.isdir(proc_root):
+        raise RuntimeError(f"procfs unavailable at {proc_root}")
+    if my_pid is None:
+        my_pid = os.getpid()
+    if my_uid is None:
+        my_uid = os.getuid()
+    exempt = {1} | _ancestor_pids(proc_root, my_pid)
+    entrypoint_candidates = []
+    for name in os.listdir(proc_root):
+        if not name.isdigit():
+            continue
+        pid = int(name)
+        if pid in exempt:
+            continue
+        try:
+            st = os.stat(os.path.join(proc_root, name))
+        except OSError:
+            continue
+        if st.st_uid != my_uid:
+            continue
+        info = _read_stat(proc_root, pid)
+        if info is None:
+            continue
+        state, ppid, starttime = info
+        if state in ("Z", "X", "x") or ppid != 1:
+            continue
+        if _read_cmdline(proc_root, pid) in _KEEPALIVE_CMDLINES:
+            entrypoint_candidates.append((starttime, pid))
+    if entrypoint_candidates:
+        entrypoint_candidates.sort()
+        exempt.add(entrypoint_candidates[0][1])
+
+    def _scan_targets():
+        targets = []
+        for name in os.listdir(proc_root):
+            if not name.isdigit():
+                continue
+            pid = int(name)
+            if pid in exempt:
+                continue
+            try:
+                st = os.stat(os.path.join(proc_root, name))
+            except OSError:
+                continue
+            if st.st_uid != my_uid:
+                continue
+            info = _read_stat(proc_root, pid)
+            if info is None:
+                continue
+            state, _ppid, _starttime = info
+            if state in ("Z", "X", "x"):
+                continue
+            targets.append(pid)
+        return sorted(targets)
+
+    for _ in range(max_rounds):
+        targets = _scan_targets()
+        if not targets:
+            return 0
+        for pid in targets:
+            try:
+                kill_fn(pid, signal.SIGSTOP)
+            except (ProcessLookupError, PermissionError):
+                pass
+        for pid in targets:
+            try:
+                kill_fn(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                pass
+        sleep_fn(0.05)
+
+    survivors = _scan_targets()
+    if survivors:
+        sys.stderr.write(f"container reaper failed to terminate pids: {survivors}\n")
+        return 1
+    return 0
+
+if __name__ == "__main__":
+    raise SystemExit(_reap(sys.argv[1] if len(sys.argv) > 1 else "/proc"))
+"""
+
+_CLEAN_STAGED_SPEC_SCRIPT = (
+    "import os, shutil, sys\n"
+    "root = sys.argv[1]\n"
+    "if not root.startswith('/tmp/.orbench-spec-'):\n"
+    "    raise SystemExit(2)\n"
+    "def _on_err(func, path, exc):\n"
+    "    for p in (os.path.dirname(path), path):\n"
+    "        if p and not os.path.islink(p) and os.path.isdir(p):\n"
+    "            try:\n"
+    "                os.chmod(p, 0o700)\n"
+    "            except OSError:\n"
+    "                pass\n"
+    "    func(path)\n"
+    "if os.path.islink(root):\n"
+    "    os.unlink(root)\n"
+    "elif os.path.isdir(root):\n"
+    "    shutil.rmtree(root, onexc=_on_err)\n"
+    "elif os.path.lexists(root):\n"
+    "    os.unlink(root)\n"
+)
 
 # Security boundary note: _PYTHON_CHECK_HARNESS executes candidate Python code
 # in-process to guard against accidental/simple early exits (sys.exit / os._exit)
@@ -514,40 +818,157 @@ def _parse_python_check(expanded: str) -> tuple[str, str, str, list[str]] | None
     return None
 
 
-async def _run_check(sb, check: orc.Check, spec: orc.Spec) -> tuple[bool, str]:
-    expanded = orc.expand(check.cmd, spec)
-    parsed = _parse_python_check(expanded)
-    env = {
-        "PYTHONSAFEPATH": "1",
-        "PYTHONNOUSERSITE": "1",
-        "PYTHONDONTWRITEBYTECODE": "1",
-        "BASH_ENV": "",
-        "ENV": "",
-        "PYTHONPATH": "",
-        "PYTHONSTARTUP": "",
-        "PYTHONINSPECT": "",
-        "LD_PRELOAD": "",
-        "DYLD_INSERT_LIBRARIES": "",
-    }
-    if parsed is not None:
-        py, mode, target, rest = parsed
-        expected_marker = f"{_CHECK_MARKER}{secrets.token_hex(16)}"
-        r = await sb.exec(
-            [py, "-I", "-B", "--check-hash-based-pycs", "always", "-c", _PYTHON_CHECK_HARNESS, mode, target, *rest],
-            input=expected_marker + "\n",
-            timeout=check.timeout_s,
-            env=env,
+def _check_env_profile(parsed: tuple[str, str, str, list[str]] | None) -> str:
+    """Grant verifier/judge env only when directly invoking the repo's tools/verify.py or tools/judge.py."""
+    if parsed is None:
+        return "default"
+    _py, mode, target, _rest = parsed
+    if mode != "script" or not os.path.isabs(target):
+        return "default"
+    try:
+        target_path = Path(target)
+        if target_path.is_symlink():
+            return "default"
+        resolved = target_path.resolve()
+    except OSError:
+        return "default"
+    if resolved == (orc.REPO / "tools" / "verify.py").resolve():
+        return "verify"
+    if resolved == (orc.REPO / "tools" / "judge.py").resolve():
+        return "judge"
+    return "default"
+
+
+async def _reap_container_processes(sb) -> None:
+    res = await sb.exec(["python3", "-I", "-B", "-c", _CONTAINER_REAPER_SCRIPT], timeout=15)
+    if res.returncode != 0:
+        raise RuntimeError(f"Container process reaper failed: {res.stderr.strip()}")
+
+
+async def _cleanup_staged_spec_dir(sb, staged_root: str) -> None:
+    await sb.exec(["python3", "-I", "-B", "-c", _CLEAN_STAGED_SPEC_SCRIPT, staged_root], timeout=15)
+
+
+async def _stage_spec_dir(sb, spec: orc.Spec) -> str:
+    spec_dir = spec.path.parent
+    if spec_dir.is_symlink():
+        raise ValueError(f"Fixture symlinks are not supported: {spec_dir}")
+    staged_root = f"/tmp/.orbench-spec-{secrets.token_hex(16)}"
+    work_resolved = spec.workdir.resolve()
+    spec_dir_resolved = spec_dir.resolve()
+
+    def _collect(cur_dir: Path) -> list[tuple[str, bytes]]:
+        items: list[tuple[str, bytes]] = []
+        for child in sorted(cur_dir.iterdir(), key=lambda p: p.name):
+            if child.name in {".git", "__pycache__"}:
+                continue
+            if child.is_symlink():
+                rel = child.relative_to(spec_dir).as_posix()
+                raise ValueError(f"Fixture symlinks are not supported: {rel}")
+            child_resolved = child.resolve()
+            if child_resolved == work_resolved and work_resolved != spec_dir_resolved:
+                continue
+            if child.is_file():
+                data, _ = _read_regular_file(child)
+                items.append((child.relative_to(spec_dir).as_posix(), data))
+            elif child.is_dir():
+                items.extend(_collect(child))
+            else:
+                rel = child.relative_to(spec_dir).as_posix()
+                raise ValueError(f"Fixture entry must be a regular file or directory: {rel}")
+        return items
+
+    staged_files = _collect(spec_dir)
+    try:
+        for rel_posix, data in staged_files:
+            await sb.write_file(f"{staged_root}/{rel_posix}", data)
+    except BaseException:
+        try:
+            await _cleanup_staged_spec_dir(sb, staged_root)
+        except Exception:
+            pass
+        raise
+    return staged_root
+
+
+async def _run_check(sb, check: orc.Check, spec: orc.Spec, *, sandbox_mode: str = "local") -> tuple[bool, str]:
+    staged_spec_dir: str | None = None
+    if sandbox_mode == "hardened-docker" and "{spec_dir}" in check.cmd:
+        staged_spec_dir = await _stage_spec_dir(sb, spec)
+    try:
+        expanded = orc.expand(check.cmd, spec, spec_dir=staged_spec_dir)
+        parsed = _parse_python_check(expanded)
+        profile = _check_env_profile(parsed)
+        timeout_sentinel = f"{_CHECK_TIMEOUT_MARKER}{secrets.token_hex(16)}"
+        complete_sentinel = f"{_CHECK_WRAPPER_COMPLETE_MARKER}{secrets.token_hex(16)}"
+        expected_marker: str | None = None
+        if parsed is not None:
+            py, mode, target, rest = parsed
+            expected_marker = f"{_CHECK_MARKER}{secrets.token_hex(16)}"
+            wrapper_py = py
+            child_argv = [
+                py, "-I", "-B", "--check-hash-based-pycs", "always",
+                "-c", _PYTHON_CHECK_HARNESS, mode, target, *rest,
+            ]
+            child_stdin = expected_marker + "\n"
+        else:
+            wrapper_py = "python3"
+            child_argv = ["bash", "-c", expanded]
+            child_stdin = None
+        wrapper_cfg = json.dumps(
+            {
+                "argv": child_argv,
+                "child_stdin": child_stdin,
+                "timeout_s": check.timeout_s,
+                "profile": profile,
+                "timeout_sentinel": timeout_sentinel,
+                "complete_sentinel": complete_sentinel,
+            },
+            allow_nan=False,
         )
-        lines = r.stdout.splitlines()
-        completed = expected_marker in lines
-        clean_stdout = "\n".join(line for line in lines if line != expected_marker)
-        passed = r.returncode == 0 and completed
-        output = clean_stdout + r.stderr
-        if r.returncode == 0 and not completed:
+        outer_env = {
+            "PYTHONSAFEPATH": "1",
+            "PYTHONNOUSERSITE": "1",
+            "PYTHONDONTWRITEBYTECODE": "1",
+            "BASH_ENV": "",
+            "ENV": "",
+            "PYTHONPATH": "",
+            "PYTHONSTARTUP": "",
+            "PYTHONINSPECT": "",
+            "LD_PRELOAD": "",
+            "DYLD_INSERT_LIBRARIES": "",
+        }
+        r = await sb.exec(
+            [wrapper_py, "-I", "-B", "-c", _CHECK_PGID_WRAPPER],
+            input=wrapper_cfg,
+            timeout=check.timeout_s + 5,
+            env=outer_env,
+        )
+        stderr_lines = r.stderr.splitlines()
+        if timeout_sentinel in stderr_lines:
+            raise TimeoutError("check timed out")
+        wrapper_completed = complete_sentinel in stderr_lines
+        clean_stderr = "\n".join(
+            line for line in stderr_lines if line not in (timeout_sentinel, complete_sentinel)
+        )
+        if expected_marker is not None:
+            stdout_lines = r.stdout.splitlines()
+            harness_completed = expected_marker in stdout_lines
+            clean_stdout = "\n".join(line for line in stdout_lines if line != expected_marker)
+            completed = wrapper_completed and harness_completed
+            passed = r.returncode == 0 and completed
+            output = clean_stdout + clean_stderr
+            if r.returncode == 0 and not completed:
+                output = (output + "\ncheck exited before completion sentinel").strip()
+            return passed, output
+        passed = r.returncode == 0 and wrapper_completed
+        output = r.stdout + clean_stderr
+        if r.returncode == 0 and not wrapper_completed:
             output = (output + "\ncheck exited before completion sentinel").strip()
         return passed, output
-    r = await sb.exec(["bash", "-c", expanded], timeout=check.timeout_s, env=env)
-    return r.returncode == 0, r.stdout + r.stderr
+    finally:
+        if staged_spec_dir is not None:
+            await _cleanup_staged_spec_dir(sb, staged_spec_dir)
 
 
 async def _restore_protected(sb, spec: orc.Spec) -> None:
@@ -1082,10 +1503,12 @@ def spec_checks(spec: orc.Spec | None, deliver_to: str | None):
                 except (ValueError, PermissionError, OSError) as exc:
                     pre_snapshot_err = str(exc)
             for c in spec_.checks:  # stop at the first failed check
+                if sandbox_mode == "hardened-docker":
+                    await _reap_container_processes(sb)
                 if spec_.protect:
                     await _restore_protected(sb, spec_)
                 try:
-                    passed_check, output = await _run_check(sb, c, spec_)
+                    passed_check, output = await _run_check(sb, c, spec_, sandbox_mode=sandbox_mode)
                 except TimeoutError:
                     passed_check, output = False, "check timed out"
                 results.append({

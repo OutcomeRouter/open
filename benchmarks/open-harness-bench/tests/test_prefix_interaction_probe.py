@@ -57,6 +57,40 @@ class PrefixInteractionReplayTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "omitted episodes"):
             probe.replay(self.write(report))
 
+    def test_symlink_fifo_inputs_and_symlink_out_rejected(self):
+        import os
+
+        sym_archive = self.directory / "sym_archive.json"
+        sym_archive.symlink_to(RESULTS / ARCHIVES[0])
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            probe.replay(sym_archive)
+
+        fifo_archive = self.directory / "fifo_archive.json"
+        os.mkfifo(fifo_archive)
+        with self.assertRaisesRegex(ValueError, "regular file"):
+            probe.replay(fifo_archive)
+
+        sym_spec = self.directory / "sym_spec.yaml"
+        sym_spec.symlink_to(probe.SPEC)
+        with self.assertRaisesRegex(ValueError, "symlink"):
+            probe.replay(RESULTS / ARCHIVES[0], spec_path=sym_spec)
+
+        victim = self.directory / "victim.json"
+        victim.write_text("KEEP")
+        sym_out = self.directory / "out.json"
+        sym_out.symlink_to(victim)
+        with self.assertRaises(SystemExit) as cm:
+            probe.main(["--replay", str(RESULTS / ARCHIVES[0]), "--out", str(sym_out)])
+        self.assertEqual(cm.exception.code, 2)
+        self.assertEqual(victim.read_text(), "KEEP")
+
+        # Valid atomic write succeeds without touching pre-existing predictable .tmp symlink.
+        real_out = self.directory / "rebuilt.json"
+        (self.directory / "rebuilt.json.tmp").symlink_to(victim)
+        probe.main(["--replay", str(RESULTS / ARCHIVES[0]), "--out", str(real_out)])
+        self.assertEqual(victim.read_text(), "KEEP")
+        self.assertEqual(real_out.read_bytes(), (RESULTS / ARCHIVES[0]).read_bytes())
+
 
 if __name__ == "__main__":
     unittest.main()

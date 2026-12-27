@@ -225,5 +225,99 @@ class RealCorpusSelection(unittest.TestCase):
         self.assertEqual(parser_default, (ROOT / "tasks").resolve())
 
 
+class SecurityHardening(unittest.TestCase):
+    def test_validate_isolates_env_kills_pgid_and_rejects_symlinks(self):
+        import os
+        import time
+        from unittest import mock
+        from import_inspect import validate as ii_validate
+
+        def _pid_alive(pid: int) -> bool:
+            try:
+                os.kill(pid, 0)
+                return True
+            except ProcessLookupError:
+                return False
+            except PermissionError:
+                return True
+
+        with tempfile.TemporaryDirectory() as td:
+            root = Path(td)
+            # 1. Symlink under spec_dir rejected by import_inspect.validate and audit_corpus.audit_one
+            corpus = root / "tasks"
+            spec = make_imported_fixture(corpus / "humaneval", "humaneval-0")
+            outside = root / "outside.py"
+            outside.write_text("x = 1\n")
+            (spec.parent / "work" / "link.py").symlink_to(outside)
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                ii_validate(spec, None)
+            rec = ac.audit_one(spec)
+            self.assertFalse(rec["ok"])
+            self.assertIn("symlink", rec["reason"])
+
+            # Symlinked spec.toml rejected cleanly by audit_one (not crash)
+            sym_task = corpus / "humaneval" / "humaneval-sym"
+            (sym_task / "work").mkdir(parents=True)
+            (sym_task / "spec.toml").symlink_to(spec)
+            rec_sym = ac.audit_one(sym_task / "spec.toml")
+            self.assertFalse(rec_sym["ok"])
+            self.assertIn("symlink", rec_sym["reason"])
+
+            # 2. validate() strips host secrets, neutralizes BASH_ENV, isolates HOME/TMPDIR, and reaps pgid.
+            pwn = root / "bash_env_pwn.txt"
+            evil_bash_env = root / "evil.sh"
+            evil_bash_env.write_text(f"echo PWN > {pwn}\n")
+            pid_file = root / "bg.pid"
+            env_file = root / "env_seen.json"
+            probe_hidden = (
+                "import json, os, subprocess\n"
+                "from solution import add\n"
+                "p = subprocess.Popen(['sleep', '60'])\n"
+                f"open({str(pid_file)!r}, 'w').write(str(p.pid))\n"
+                f"open({str(env_file)!r}, 'w').write(json.dumps({{"
+                "'secret': os.environ.get('GITHUB_TOKEN'), "
+                "'aws': os.environ.get('AWS_SECRET_ACCESS_KEY'), "
+                "'home': os.environ.get('HOME'), "
+                "'tmpdir': os.environ.get('TMPDIR'), "
+                "'cwd': os.getcwd()}))\n"
+                "assert add(1, 2) == 3\n"
+            )
+            t = Imported(
+                name="probe-env", source="fixture/probe", type="code",
+                task="Implement add",
+                files={"solution.py": "def add(a, b):\n    raise NotImplementedError\n"},
+                visible=("imports", "python3 -c 'import solution'"),
+                hidden=probe_hidden,
+            )
+            probe_spec = write_task(t, root / "probe_tasks")
+            with mock.patch.dict(os.environ, {
+                "GITHUB_TOKEN": "gh-secret",
+                "AWS_SECRET_ACCESS_KEY": "aws-secret",
+                "BASH_ENV": str(evil_bash_env),
+            }):
+                ok, why = ii_validate(probe_spec, {"solution.py": "def add(a, b):\n    return a + b\n"})
+            self.assertTrue(ok, why)
+            self.assertFalse(pwn.exists(), "BASH_ENV executed inside import_inspect.validate()")
+            seen = json.loads(env_file.read_text())
+            self.assertIsNone(seen["secret"])
+            self.assertIsNone(seen["aws"])
+            self.assertEqual(os.path.realpath(seen["home"]), os.path.realpath(seen["tmpdir"]))
+            self.assertNotEqual(os.path.realpath(seen["home"]), os.path.realpath(os.environ.get("HOME", "")))
+            bg_pid = int(pid_file.read_text().strip())
+            time.sleep(0.1)
+            self.assertFalse(_pid_alive(bg_pid), f"Background pid {bg_pid} survived import_inspect.validate()")
+
+            # 3. audit_corpus.main --out refuses symlink without clobbering target
+            clean_corpus = root / "clean_tasks"
+            make_imported_fixture(clean_corpus / "humaneval", "humaneval-0")
+            victim = root / "victim.json"
+            victim.write_text("KEEP")
+            sym_out = root / "out.json"
+            sym_out.symlink_to(victim)
+            with self.assertRaisesRegex(ValueError, "symlink"):
+                ac.main(["--corpus", str(clean_corpus), "--out", str(sym_out)])
+            self.assertEqual(victim.read_text(), "KEEP")
+
+
 if __name__ == "__main__":
     unittest.main()

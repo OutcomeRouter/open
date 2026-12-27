@@ -15,6 +15,8 @@ Usage: python3 tools/sandbox_reset.py [--repeats N] [--out PATH]
 import argparse
 import hashlib
 import json
+import os
+import re
 import statistics
 import subprocess
 import sys
@@ -24,6 +26,58 @@ from uuid import uuid4
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+
+_MAX_IMAGE_LEN = 512
+_DOCKER_ID_RE = re.compile(r"\Asha256:[0-9a-f]{64}\Z")
+_OCI_IMAGE_RE = re.compile(
+    r"\A(?:"
+    r"(?:localhost|[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+)(?::[0-9]{1,5})?/"
+    r"|[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?:[0-9]{1,5}/"
+    r")?"
+    r"[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*)*"
+    r"(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?"
+    r"(?:@sha256:[0-9a-f]{64})?\Z"
+)
+
+
+def validate_docker_image(image: str) -> str:
+    if (
+        not isinstance(image, str)
+        or not (0 < len(image) <= _MAX_IMAGE_LEN)
+        or image.startswith("-")
+        or ".." in image
+        or "$" in image
+        or any(not (0x21 <= ord(ch) <= 0x7E) for ch in image)
+        or not (_OCI_IMAGE_RE.match(image) or _DOCKER_ID_RE.match(image))
+    ):
+        raise ValueError(f"Invalid Docker image reference: {image!r}")
+    return image
+
+
+def _atomic_write_text(path: Path, text: str) -> None:
+    if path.is_symlink():
+        raise ValueError(f"Refusing to write output via symlink: {path}")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp_fd, tmp_name = tempfile.mkstemp(prefix=".sandbox-reset-", suffix=".tmp", dir=path.parent)
+    try:
+        os.fchmod(tmp_fd, 0o644)
+        with os.fdopen(tmp_fd, "w", encoding="utf-8") as handle:
+            tmp_fd = -1
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if path.is_symlink():
+            raise ValueError(f"Refusing to write output via symlink: {path}")
+        os.replace(tmp_name, path)
+        tmp_name = None
+    finally:
+        if tmp_fd >= 0:
+            os.close(tmp_fd)
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
 
 TIME_BUDGET_S = 10
 MARKER = ".attempt_marker"
@@ -89,24 +143,57 @@ def prepare(ws, root):
 def run_attempt(ws, attempt, job, image=None):
     cmd = [sys.executable, "-I", "-c", job, str(attempt)]
     container = None
-    if image:
+    if image is not None:
+        validate_docker_image(image)
+        ws_resolved = str(ws.resolve())
+        if any(ch in ws_resolved for ch in (",", "\n", "\r", "\x00")):
+            raise ValueError(f"Unsafe workspace path for Docker bind mount: {ws_resolved!r}")
         container = f"ohb-sandbox-reset-{uuid4().hex}"
-        cmd = ["docker", "run", "--rm", "--pull", "never", "--name", container,
-               "--network", "none", "--mount", f"type=bind,source={ws.resolve()},target=/work",
-               "--workdir", "/work", image, "python3", "-I", "-c", job, str(attempt)]
+        cmd = [
+            "docker", "run", "--rm", "--pull", "never",
+            "--init",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges:true",
+            f"--user={os.getuid()}:{os.getgid()}",
+            "--pids-limit=64",
+            "--memory=256m",
+            "--tmpfs=/tmp:rw,noexec,nosuid,nodev,size=32m",
+            "--name", container,
+            "--network", "none",
+            "--mount", f"type=bind,source={ws_resolved},target=/work",
+            "--workdir", "/work",
+            "--", image,
+            "python3", "-I", "-c", job, str(attempt),
+        ]
     t0 = time.perf_counter()
+    code, stdout, error = None, "", None
     try:
         proc = subprocess.run(cmd, cwd=ws, capture_output=True, text=True, timeout=TIME_BUDGET_S)
-        code, stdout, error = proc.returncode, proc.stdout.strip(), None
+        code, stdout = proc.returncode, proc.stdout.strip()
         if proc.returncode not in (0, FAIL_EXIT):
             error = proc.stderr.strip() or None
     except subprocess.TimeoutExpired:
         code, stdout, error = None, "", "timeout"
+    finally:
         if container:
-            cleanup = subprocess.run(["docker", "rm", "-f", container], capture_output=True,
-                                     text=True, timeout=TIME_BUDGET_S)
-            if cleanup.returncode and "No such container" not in cleanup.stderr:
-                error += f"; container cleanup failed: {cleanup.stderr.strip()}"
+            try:
+                cleanup = subprocess.run(
+                    ["docker", "rm", "-f", "--", container],
+                    capture_output=True,
+                    text=True,
+                    timeout=TIME_BUDGET_S,
+                )
+                if (
+                    cleanup.returncode
+                    and "No such container" not in cleanup.stderr
+                    and "is already in progress" not in cleanup.stderr
+                ):
+                    msg = f"container cleanup failed: {cleanup.stderr.strip()}"
+                    error = f"{error}; {msg}" if error else msg
+            except (OSError, subprocess.SubprocessError) as exc:
+                msg = f"container cleanup failed: {exc}"
+                error = f"{error}; {msg}" if error else msg
     return {"attempt": attempt, "exit_code": code, "stdout": stdout, "error": error,
             "worker_s": round(time.perf_counter() - t0, 6)}
 
@@ -207,15 +294,26 @@ def main(argv=None):
     if args.repeats < 1:
         parser.error("--repeats must be positive")
     image = None
-    if args.docker_image:
-        inspected = subprocess.run(["docker", "image", "inspect", "--format", "{{.Id}}", args.docker_image],
-                                   capture_output=True, text=True, timeout=TIME_BUDGET_S)
+    if args.docker_image is not None:
+        try:
+            validate_docker_image(args.docker_image)
+        except ValueError as exc:
+            parser.error(str(exc))
+        inspected = subprocess.run(
+            ["docker", "image", "inspect", "--format", "{{.Id}}", "--", args.docker_image],
+            capture_output=True,
+            text=True,
+            timeout=TIME_BUDGET_S,
+        )
         if inspected.returncode:
             parser.error(inspected.stderr.strip() or "Docker image inspection failed")
         image = inspected.stdout.strip()
+        try:
+            validate_docker_image(image)
+        except ValueError as exc:
+            parser.error(str(exc))
     result = run_all(args.repeats, image=image)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(json.dumps(result, indent=2, sort_keys=True) + "\n")
+    _atomic_write_text(args.out, json.dumps(result, indent=2, sort_keys=True) + "\n")
     failed = [p for p in result["pairs"] if p["outcome"] != "pass"]
     print(json.dumps(result["summary"], indent=2, sort_keys=True))
     print(f"wrote {args.out} ({len(failed)} failing pairs)")

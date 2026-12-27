@@ -25,6 +25,24 @@ _MAX_CPUS = 16.0
 _UID_GID_RE = re.compile(r"^[1-9][0-9]*:[1-9][0-9]*$")
 _NONROOT_ID_RE = re.compile(r"^[1-9][0-9]*$")
 _TMPFS_MODE_RE = re.compile(r"^[01]?[0-7]{3}$")
+_SERVICE_NAME_RE = re.compile(r"^[a-zA-Z0-9][a-zA-Z0-9_.-]*$")
+_STOP_GRACE_PERIOD_RE = re.compile(r"^([0-9]+)(ms|s|m)$")
+_MAX_STOP_GRACE_SECONDS = 60.0
+_MAX_IMAGE_LEN = 512
+_OCI_IMAGE_RE = re.compile(
+    r"\A(?:"
+    r"(?:localhost|[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?(?:\.[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?)+)(?::[0-9]{1,5})?/"
+    r"|[a-zA-Z0-9](?:[a-zA-Z0-9-]*[a-zA-Z0-9])?:[0-9]{1,5}/"
+    r")?"
+    r"[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*(?:/[a-z0-9]+(?:(?:[._]|__|[-]+)[a-z0-9]+)*)*"
+    r"(?::[A-Za-z0-9_][A-Za-z0-9_.-]{0,127})?"
+    r"(?:@sha256:[0-9a-f]{64})?\Z"
+)
+_ALLOWED_KEEPALIVE_COMMANDS = (
+    ["tail", "-f", "/dev/null"],
+    ["sleep", "infinity"],
+)
+_ALLOWED_TMPFS_TARGETS = frozenset({"/tmp", "/workspace"})
 _MEM_SIZE_RE = re.compile(r"^([0-9]+)(b|k|kb|kib|m|mb|mib|g|gb|gib)?$", re.IGNORECASE)
 _SIZE_MULTIPLIERS = {
     "": 1,
@@ -222,21 +240,50 @@ def _validate_build(build: Any, compose_dir: Path, compose_root: Path, where: st
         )
 
 
+def _reject_compose_interpolation(obj: Any, path: str = "compose") -> None:
+    """Reject any '$' in YAML keys or string values to block Compose host-env interpolation."""
+    if isinstance(obj, str):
+        if "$" in obj:
+            raise ValueError(f"{path}: '$' interpolation syntax is forbidden in hardened sandbox compose files")
+        return
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            _reject_compose_interpolation(k, f"{path}.<key>")
+            _reject_compose_interpolation(v, f"{path}.{k}")
+        return
+    if isinstance(obj, (list, tuple)):
+        for idx, item in enumerate(obj):
+            _reject_compose_interpolation(item, f"{path}[{idx}]")
+
+
+def _validate_oci_image(image: Any, where: str) -> str:
+    if (
+        not isinstance(image, str)
+        or not (0 < len(image) <= _MAX_IMAGE_LEN)
+        or image.startswith("-")
+        or ".." in image
+        or "$" in image
+        or any(not (0x21 <= ord(ch) <= 0x7E) for ch in image)
+        or not _OCI_IMAGE_RE.match(image)
+    ):
+        raise ValueError(f"{where}: invalid OCI image reference: {image!r}")
+    return image
+
+
 def _validate_tmpfs(tmpfs: Any, where: str) -> dict[str, set[str]]:
     if not isinstance(tmpfs, list) or not tmpfs or not all(isinstance(item, str) for item in tmpfs):
         raise ValueError(f"{where}: tmpfs must be a non-empty list of mount strings")
     parsed: dict[str, set[str]] = {}
     for entry in tmpfs:
         target, sep, opts_raw = entry.partition(":")
-        target = target.strip()
         if (
-            not target.startswith("/")
-            or "\x00" in target
-            or ".." in PurePosixPath(target).parts
+            target not in _ALLOWED_TMPFS_TARGETS
             or not sep
             or not opts_raw.strip()
         ):
-            raise ValueError(f"{where}: tmpfs entry must specify explicit bounded options: {entry!r}")
+            raise ValueError(
+                f"{where}: tmpfs target must be in {sorted(_ALLOWED_TMPFS_TARGETS)} with explicit bounded options: {entry!r}"
+            )
         if target in parsed:
             raise ValueError(f"{where}: duplicate tmpfs target {target!r}")
         raw_opts = [opt.strip() for opt in opts_raw.split(",")]
@@ -298,8 +345,41 @@ def _validate_service(name: str, svc: Any, *, compose_dir: Path, compose_root: P
     if extra_keys:
         raise ValueError(f"{where}: forbidden compose directive(s) in hardened sandbox: {extra_keys}")
 
+    if svc.get("x-local") is not True:
+        raise ValueError(f"{where}: x-local must be true")
+    if "build" not in svc and "image" not in svc:
+        raise ValueError(f"{where}: must define at least one of 'build' or 'image'")
+
     if "build" in svc:
         _validate_build(svc["build"], compose_dir, compose_root, where)
+    if "image" in svc:
+        _validate_oci_image(svc["image"], where)
+    if "working_dir" in svc and svc["working_dir"] != "/workspace":
+        raise ValueError(f"{where}: working_dir must be '/workspace', got {svc['working_dir']!r}")
+    if "command" in svc:
+        cmd = svc["command"]
+        if (
+            not isinstance(cmd, list)
+            or not all(type(part) is str for part in cmd)
+            or cmd not in _ALLOWED_KEEPALIVE_COMMANDS
+        ):
+            raise ValueError(
+                f"{where}: command must match explicit inert keepalive allowlist, got {cmd!r}"
+            )
+    if "stop_grace_period" in svc:
+        sgp = svc["stop_grace_period"]
+        if not isinstance(sgp, str):
+            raise ValueError(f"{where}: stop_grace_period must be a duration string, got {sgp!r}")
+        m = _STOP_GRACE_PERIOD_RE.fullmatch(sgp)
+        if not m:
+            raise ValueError(f"{where}: stop_grace_period must match ^[0-9]+(ms|s|m)$, got {sgp!r}")
+        amount = int(m.group(1))
+        unit = m.group(2)
+        secs = amount / 1000.0 if unit == "ms" else float(amount) if unit == "s" else amount * 60.0
+        if secs <= 0 or secs > _MAX_STOP_GRACE_SECONDS:
+            raise ValueError(
+                f"{where}: stop_grace_period must be > 0s and <= {_MAX_STOP_GRACE_SECONDS:g}s, got {sgp!r}"
+            )
 
     # Mandatory containment directives.
     if svc.get("network_mode") != "none":
@@ -318,10 +398,11 @@ def _validate_service(name: str, svc: Any, *, compose_dir: Path, compose_root: P
     cap_drop = svc.get("cap_drop")
     if (
         not isinstance(cap_drop, list)
+        or not cap_drop
         or not all(isinstance(c, str) for c in cap_drop)
-        or "ALL" not in {c.strip().upper() for c in cap_drop}
+        or {c.strip().upper() for c in cap_drop} != {"ALL"}
     ):
-        raise ValueError(f"{where}: cap_drop must include 'ALL'")
+        raise ValueError(f"{where}: cap_drop must contain only 'ALL'")
 
     security_opt = svc.get("security_opt")
     if not isinstance(security_opt, list) or not security_opt or not all(isinstance(o, str) for o in security_opt):
@@ -369,6 +450,7 @@ def validate_hardened_compose(path: str | Path) -> dict[str, Any]:
         raise ValueError(f"Sandbox compose directory must not be a symlink: {compose_dir}")
     raw, _ = _read_regular_file(compose_path, max_bytes=_MAX_COMPOSE_BYTES)
     data = _load_strict_yaml(raw)
+    _reject_compose_interpolation(data)
 
     if not all(isinstance(k, str) for k in data):
         raise ValueError("Hardened compose top-level keys must be strings")
@@ -385,7 +467,7 @@ def validate_hardened_compose(path: str | Path) -> dict[str, Any]:
     compose_root = compose_dir.resolve()
     validated_services: dict[str, dict[str, Any]] = {}
     for svc_name, svc_def in services.items():
-        if not isinstance(svc_name, str) or not svc_name.strip():
+        if not isinstance(svc_name, str) or not _SERVICE_NAME_RE.fullmatch(svc_name):
             raise ValueError(f"Invalid compose service name: {svc_name!r}")
         validated_services[svc_name] = _validate_service(
             svc_name, svc_def, compose_dir=compose_dir, compose_root=compose_root

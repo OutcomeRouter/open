@@ -11,11 +11,14 @@ from hashlib import sha256
 from itertools import product
 import json
 import math
+import os
 from pathlib import Path
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 from orbench.harness_layers import load_layer_manifest
+from orbench.provenance import _read_regular_file
 
 from environment import ACTIONS
 from model_skill_ablation import mlx_worker
@@ -100,7 +103,7 @@ def replay_episode(config, variant, case, seed, episode):
 
 def run(checkpoint="upgrade", recording=None, spec_path=SPEC):
     """Build the report live (recording is None) or from archived actions."""
-    source = spec_path.read_bytes()
+    source, _ = _read_regular_file(Path(spec_path))
     spec = load_layer_manifest(source)
     config = runtime_config(spec)
     config["budget"]["max_calls"] = MAX_CALLS
@@ -210,7 +213,7 @@ def load_recording(saved_bytes, checkpoint=None, spec_path=SPEC):
         raise ValueError("archive must be a JSON object")
     if set(saved) != REPORT_KEYS:
         raise ValueError(f"archive keys {sorted(saved)} do not match the report keys {sorted(REPORT_KEYS)}")
-    spec_bytes = spec_path.read_bytes()
+    spec_bytes, _ = _read_regular_file(Path(spec_path))
     if saved["spec_sha256"] != sha256(spec_bytes).hexdigest():
         raise ValueError("archive spec_sha256 differs from the current frozen spec "
                          f"({spec_path.name}); it was produced from different inputs and cannot be replayed")
@@ -286,12 +289,39 @@ def render(report):
     return json.dumps(report, indent=2, allow_nan=False) + "\n"
 
 
+def _atomic_write_text(path: Path, text: str) -> None:
+    target = Path(path)
+    if target.is_symlink():
+        raise ValueError(f"refusing to write output via symlink: {target}")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    tmp_fd, tmp_name = tempfile.mkstemp(prefix=".prefix-probe-", suffix=".tmp", dir=target.parent)
+    try:
+        os.fchmod(tmp_fd, 0o644)
+        with os.fdopen(tmp_fd, "w", encoding="utf-8") as handle:
+            tmp_fd = -1
+            handle.write(text)
+            handle.flush()
+            os.fsync(handle.fileno())
+        if target.is_symlink():
+            raise ValueError(f"refusing to write output via symlink: {target}")
+        os.replace(tmp_name, target)
+        tmp_name = None
+    finally:
+        if tmp_fd >= 0:
+            os.close(tmp_fd)
+        if tmp_name is not None:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+
+
 def replay(path, checkpoint=None, spec_path=SPEC):
     """Return the canonical report text rebuilt from ``path``'s recorded actions.
 
     Raises ValueError unless the rebuilt report equals the archive byte for byte.
     """
-    saved_bytes = Path(path).read_bytes()
+    saved_bytes, _ = _read_regular_file(Path(path))
     checkpoint, saved, recording = load_recording(saved_bytes, checkpoint, spec_path)
     text = render(run(checkpoint, recording, spec_path))
     # Compare parsed JSON so tuples and lists in the rebuilt report normalize the same way as the archive.
@@ -323,13 +353,16 @@ def main(argv=None):
     if args.replay:
         try:
             text = replay(args.replay, args.checkpoint, args.spec)
+            _atomic_write_text(args.out, text)
         except ValueError as error:
             parser.exit(2, f"error: {error}\n")
-        args.out.write_text(text)
         print(f"replayed {args.replay}: every recorded action re-verified and the output matches byte for byte")
         return
-    report = run(args.checkpoint or "upgrade", spec_path=args.spec)
-    args.out.write_text(render(report))
+    try:
+        report = run(args.checkpoint or "upgrade", spec_path=args.spec)
+        _atomic_write_text(args.out, render(report))
+    except ValueError as error:
+        parser.exit(2, f"error: {error}\n")
 
 
 if __name__ == "__main__":
