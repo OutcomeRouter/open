@@ -8,6 +8,9 @@ on:
       - 'formal/check_clarification.py'
       - 'formal/Settlement.*'
       - 'formal/check_settlement.py'
+      - 'formal/SettlementEscrow*'
+      - 'formal/check_escrow.py'
+      - 'formal/OutcomeRouterPricing.lean'
       - '.github/workflows/open-harness-bench.yml'
   pull_request:
     paths:
@@ -16,6 +19,9 @@ on:
       - 'formal/check_clarification.py'
       - 'formal/Settlement.*'
       - 'formal/check_settlement.py'
+      - 'formal/SettlementEscrow*'
+      - 'formal/check_escrow.py'
+      - 'formal/OutcomeRouterPricing.lean'
       - '.github/workflows/open-harness-bench.yml'
 
 concurrency:
@@ -86,6 +92,9 @@ jobs:
       - name: Check settlement invariants and counterexample
         working-directory: formal
         run: python check_settlement.py "$RUNNER_TEMP/tla2tools.jar"
+      - name: Check concurrent settlement, escrow, secret-veto and liveness model
+        working-directory: formal
+        run: python check_escrow.py "$RUNNER_TEMP/tla2tools.jar"
       - name: Verify recorded prefix and upgrade replays (no model calls)
         run: |
           "$RUNNER_TEMP/replay312/bin/python" experiments/exchange_rl/prefix_interaction_probe.py --replay results/prefix-interaction-probe.json --out "$RUNNER_TEMP/prefix.json"
