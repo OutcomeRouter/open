@@ -52,11 +52,12 @@ Invariants checked with all guards on (`CheckScope`, `CheckRevision`, `CheckOnce
 
 ## Run
 
-Requires Java 11+ and [tla2tools.jar](https://github.com/tlaplus/tlaplus/releases) for TLA+ models, and Lean 4 for `OutcomeRouterPricing.lean`:
+Requires Java 11+ and [tla2tools.jar](https://github.com/tlaplus/tlaplus/releases) for TLA+ models, and Lean 4 (pinned in [`lean-toolchain`](lean-toolchain)) for `OutcomeRouterPricing.lean`:
 
 ```sh
 python3 check_settlement.py tla2tools.jar
 python3 check_escrow.py tla2tools.jar
 python3 check_clarification.py tla2tools.jar
+python3 check_lean.py
 lean OutcomeRouterPricing.lean
 ```

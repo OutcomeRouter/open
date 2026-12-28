@@ -11,6 +11,8 @@ on:
       - 'formal/SettlementEscrow*'
       - 'formal/check_escrow.py'
       - 'formal/OutcomeRouterPricing.lean'
+      - 'formal/check_lean.py'
+      - 'formal/lean-toolchain'
       - '.github/workflows/open-harness-bench.yml'
   pull_request:
     paths:
@@ -22,6 +24,8 @@ on:
       - 'formal/SettlementEscrow*'
       - 'formal/check_escrow.py'
       - 'formal/OutcomeRouterPricing.lean'
+      - 'formal/check_lean.py'
+      - 'formal/lean-toolchain'
       - '.github/workflows/open-harness-bench.yml'
 
 concurrency:
@@ -119,3 +123,31 @@ jobs:
         run: |
           "$RUNNER_TEMP/inspect313/bin/python" -c 'import json; from tools.qualify_corpus import qualified_task_ids; m=json.load(open("results/corpus-manifest.json")); q=json.load(open("results/reference-qualification.json")); assert len(qualified_task_ids(m,q))==515'
           PATH="$RUNNER_TEMP/inspect313/bin:$PATH" bash tools/smoke_qualified.sh
+
+  lean-proofs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: formal
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@ece7cb06caefa5fff74198d8649806c4678c61a1 # v6
+        with:
+          python-version: '3.12.13'
+      - name: Install SHA-256-verified elan and pinned Lean 4 toolchain
+        run: |
+          mkdir -p "$RUNNER_TEMP/elan"
+          curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 --max-time 60 \
+            https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz \
+            -o "$RUNNER_TEMP/elan/elan.tar.gz"
+          echo "797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  $RUNNER_TEMP/elan/elan.tar.gz" | sha256sum --check
+          tar -xzf "$RUNNER_TEMP/elan/elan.tar.gz" -C "$RUNNER_TEMP/elan" elan-init
+          chmod +x "$RUNNER_TEMP/elan/elan-init"
+          toolchain="$(tr -d '[:space:]' < lean-toolchain)"
+          "$RUNNER_TEMP/elan/elan-init" -y --no-modify-path --default-toolchain "$toolchain"
+          "$HOME/.elan/bin/lean" --version
+      - name: Verify Lean 4 pricing proofs (zero warnings, zero sorry, standard axioms only)
+        run: python check_lean.py --lean "$HOME/.elan/bin/lean" OutcomeRouterPricing.lean
